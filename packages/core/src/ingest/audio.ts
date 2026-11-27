@@ -19,7 +19,8 @@ import { probeErrorFrom } from "./probe.js";
 import { abortError, lastErrorLine, MissingBinaryError, run, sleep, startProcess, stopProcess } from "./proc.js";
 import { BYTES_PER_SECOND, wavSeconds, writeWav } from "./wav.js";
 import { ytdlpBaseArgs } from "./ytdlp.js";
-import { checkUrl, safeFetch, FFMPEG_NET_PROTOCOLS, UnsafeUrlError } from "./safe-url.js";
+import { checkUrl, safeFetch, FFMPEG_FILE_PROTOCOLS, UnsafeUrlError } from "./safe-url.js";
+import { ffmpegNetArgs } from "./guard-proxy.js";
 
 export type VodAudioOptions = {
   /** The job folder. Chunks go in a temp folder inside it, which is deleted at the end. */
@@ -73,7 +74,7 @@ type Download = {
 };
 
 async function startDownload(source: Source, dir: string, signal: AbortSignal | undefined, note: (m: string) => void): Promise<Download> {
-  const args = [...ytdlpBaseArgs(), "-f", "bestaudio/best", "--no-part", "--fixup", "never", "--no-progress", "-N", "4",
+  const args = [...(await ytdlpBaseArgs()), "-f", "bestaudio/best", "--no-part", "--fixup", "never", "--no-progress", "-N", "4",
     "--no-simulate", "--print", "before_dl:%(filesize,filesize_approx)s|%(ext)s|%(tbr,abr)s",
     "-o", join(dir, "src.%(ext)s")];
   const cached = recallInfo(source.url);
@@ -164,7 +165,7 @@ async function startDownload(source: Source, dir: string, signal: AbortSignal | 
 }
 
 async function ffmpegCut(input: string, start: number, length: number, out: string, signal?: AbortSignal): Promise<boolean> {
-  const r = await run("ffmpeg", [...FFMPEG_BASE, "-ss", start.toFixed(3), "-t", length.toFixed(3), "-i", input, ...WAV_OUT, out], { signal });
+  const r = await run("ffmpeg", [...FFMPEG_BASE, "-ss", start.toFixed(3), "-t", length.toFixed(3), ...FFMPEG_FILE_PROTOCOLS, "-i", input, ...WAV_OUT, out], { signal });
   return r.code === 0;
 }
 
@@ -250,7 +251,7 @@ export async function* vodAudioChunks(source: Source, opts: VodAudioOptions): As
 type LiveSelection = { live: boolean; url: string | null; protocol: string | null; headers: Record<string, string> };
 
 async function selectLive(url: string, signal?: AbortSignal): Promise<LiveSelection> {
-  const r = await run("yt-dlp", [...ytdlpBaseArgs(), "-J", "--no-playlist", "-f", "bestaudio/worst", url], { signal });
+  const r = await run("yt-dlp", [...(await ytdlpBaseArgs()), "-J", "--no-playlist", "-f", "bestaudio/worst", url], { signal });
   if (r.code !== 0) {
     const t = r.stderr.toLowerCase();
     // A stream that ended or went offline is a normal end, not an error.
@@ -380,8 +381,9 @@ async function* liveGenerator(source: Source, opts: LiveAudioOptions, info: Live
           note(`The stream reader stopped; restarted after a gap of ${Math.round(gap)} s.`);
         }
       }
-      // ffmpeg reads only network protocols here: a playlist cannot point it at a local file.
-      args.push(...FFMPEG_NET_PROTOCOLS, "-i", sel.url, "-vn", "-ac", "1", "-ar", "16000", "-f", "s16le", "pipe:1");
+      // ffmpeg reads only network protocols here, through the guard proxy: a playlist cannot point
+      // it at a local file, and each variant and segment link gets the check.
+      args.push(...(await ffmpegNetArgs()), "-i", sel.url, "-vn", "-ac", "1", "-ar", "16000", "-f", "s16le", "pipe:1");
       first = false;
 
       // Read ffmpeg's output eagerly, so a slow caller does not stall the stream.

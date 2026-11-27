@@ -358,7 +358,7 @@ Local Whisper often leaves filler words out of the transcript. Use `--transcribe
 Yes, so that one link cannot fill your disk. A recording can be up to 4 hours and 4 GB, and a link must be one video (not a playlist). A live recording stops after 6 hours: set `EDITIN_LIVE_MAX_HOURS` for a longer one. The MCP server runs up to 2 edits at the same time. When an edit is done, editin-live deletes its `.work` folder; use `--keep-work` to keep it.
 
 **Can it read a stream on my own network?**
-Not by default. editin-live does not read links to this computer or to a private network (for example 127.0.0.1, 192.168.x.x or 169.254.169.254), so a link from an agent or a web page cannot reach your local services. To edit a stream on your own network, set `EDITIN_LIVE_ALLOW_PRIVATE_LINKS=1`. Local files work as usual.
+Not by default. editin-live does not read links to this computer or to a private network (for example 127.0.0.1, 192.168.x.x or 169.254.169.254), so a link from an agent or a web page cannot reach your local services. yt-dlp and ffmpeg send their requests through a small guard proxy on 127.0.0.1, so redirects, media links in pages and HLS segments get the same check. To edit a stream on your own network, set `EDITIN_LIVE_ALLOW_PRIVATE_LINKS=1`. Local files work as usual.
 
 **Can I use it in my own app?**
 Yes. The engine is the package `@editin/live-core` in `packages/core`. Call `liveEdit(url, options)` for a stream, or `edit(input, options)` for a recording.

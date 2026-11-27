@@ -8,7 +8,8 @@ import { join } from "node:path";
 import type { ChildProcess } from "node:child_process";
 import { run, startProcess, sleep } from "../ingest/proc.js";
 import { ytdlpBaseArgs } from "../ingest/ytdlp.js";
-import { checkUrl, safeFetch, FFMPEG_NET_PROTOCOLS, UnsafeUrlError } from "../ingest/safe-url.js";
+import { checkUrl, safeFetch, FFMPEG_FILE_PROTOCOLS, UnsafeUrlError } from "../ingest/safe-url.js";
+import { ffmpegNetArgs } from "../ingest/guard-proxy.js";
 import { parseM3u8, rewindPlan } from "../ingest/hls.js";
 import { bin, RenderError, ffmpegError } from "../render/tools.js";
 import type { Segment } from "../types.js";
@@ -71,7 +72,7 @@ export async function liveEdit(url: string, opts: LiveEditOptions): Promise<Edit
   await checkUrl(url);
   // A bad look fails now, not after the stream.
   checkLook(opts.look ?? {});
-  const r = await run(bin.ytdlp, [...ytdlpBaseArgs(), "-J", url], { signal: opts.signal });
+  const r = await run(bin.ytdlp, [...(await ytdlpBaseArgs()), "-J", url], { signal: opts.signal });
   if (r.code !== 0) throw new RenderError(`Could not read the link: ${r.stderr.trim().split("\n").pop() ?? "unknown error"}`, "input");
   const info = JSON.parse(r.stdout) as Info;
   const live = info.is_live === true || info.live_status === "is_live";
@@ -114,8 +115,9 @@ export async function liveEdit(url: string, opts: LiveEditOptions): Promise<Edit
   // The recorder: copy the stream into one growing MPEG-TS file.
   const args = ["-hide_banner", "-loglevel", "error", "-nostdin", "-y", ...headerArgs(fmtSel.http_headers), "-rw_timeout", "30000000"];
   if (startIndex !== null) args.push("-live_start_index", String(startIndex));
-  // ffmpeg reads only network protocols here: a playlist cannot point it at a local file.
-  args.push(...FFMPEG_NET_PROTOCOLS, "-i", plUrl, "-map", "0", "-c", "copy", "-t", String(maxLive), "-f", "mpegts", "-progress", "pipe:1", "-nostats", raw);
+  // ffmpeg reads only network protocols here, through the guard proxy: a playlist cannot point it
+  // at a local file, and each variant and segment link gets the check.
+  args.push(...(await ffmpegNetArgs()), "-i", plUrl, "-map", "0", "-c", "copy", "-t", String(maxLive), "-f", "mpegts", "-progress", "pipe:1", "-nostats", raw);
   const rec = startProcess(bin.ffmpeg, args, { signal: opts.signal });
   let recorded = 0;
   let ended = false;
@@ -153,7 +155,7 @@ export async function liveEdit(url: string, opts: LiveEditOptions): Promise<Edit
   // The end: remux to MP4 with times from zero, transcribe the last part, then the shared finish.
   status(`Stream ended. ${fmt(recorded)} recorded, ${fmt(transcribed)} already transcribed.`);
   const mp4 = join(opts.outDir, "live-recording.mp4");
-  const m = await run(bin.ffmpeg, ["-hide_banner", "-loglevel", "error", "-y", "-i", raw, "-map", "0", "-c", "copy", "-avoid_negative_ts", "make_zero", "-movflags", "+faststart", mp4], { signal: opts.signal });
+  const m = await run(bin.ffmpeg, ["-hide_banner", "-loglevel", "error", "-y", ...FFMPEG_FILE_PROTOCOLS, "-i", raw, "-map", "0", "-c", "copy", "-avoid_negative_ts", "make_zero", "-movflags", "+faststart", mp4], { signal: opts.signal });
   if (m.code !== 0) throw new RenderError(`Could not save the recording: ${ffmpegError(m.stderr)}`, "render");
   const t0 = performance.now();
   const last = await transcribeRange(mp4, transcribed, recorded, opts, work);

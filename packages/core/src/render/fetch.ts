@@ -17,6 +17,7 @@ import { lastErrorLine, run } from "../ingest/proc.js";
 import type { Source } from "../types.js";
 import { RenderError, bin, ytdlpBaseArgs } from "./tools.js";
 import { checkUrl } from "../ingest/safe-url.js";
+import { ffmpegNetArgs } from "../ingest/guard-proxy.js";
 
 /** HLS H.264 first (fast to fetch and to decode), then H.264, then any codec. All up to 1080p. */
 export const FORMAT = [
@@ -85,9 +86,11 @@ export async function directMedia(source: Source, signal?: AbortSignal): Promise
   if (videoIndex < 0) throw new RenderError("This source has no video stream.", "input");
   const ai = formats.findIndex((f, i) => has(f.acodec) && (i !== videoIndex || formats.length === 1));
   const v = formats[videoIndex]!;
+  const guard = await ffmpegNetArgs();
   const net = ["-reconnect", "1", "-reconnect_on_network_error", "1", "-reconnect_delay_max", "4"];
   return {
-    inputs: formats.map((f) => ({ pre: [...headerArgs(f), ...(f.protocol?.startsWith("http") ? net : [])], url: f.url! })),
+    // Each input reads only network protocols, through the guard proxy.
+    inputs: formats.map((f) => ({ pre: [...guard, ...headerArgs(f), ...(f.protocol?.startsWith("http") ? net : [])], url: f.url! })),
     videoIndex,
     audioIndex: ai >= 0 ? ai : null,
     width: v.width ?? 0,

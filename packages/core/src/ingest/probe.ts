@@ -90,7 +90,7 @@ export async function probe(url: string, opts: { signal?: AbortSignal } = {}): P
     if (e instanceof UnsafeUrlError) throw new ProbeError(e.message, "bad-link");
     throw e;
   }
-  const r = await run("yt-dlp", [...ytdlpBaseArgs(), "-J", "--no-playlist", "--skip-download", trimmed], { signal: opts.signal });
+  const r = await run("yt-dlp", [...(await ytdlpBaseArgs()), "-J", "--no-playlist", "--skip-download", trimmed], { signal: opts.signal });
   if (r.code !== 0) throw probeErrorFrom(trimmed, r.stderr);
   let info: YtDlpInfo;
   try {

@@ -6,7 +6,7 @@ import { existsSync } from "node:fs";
 import { basename, dirname, extname, join, resolve, sep } from "node:path";
 import { run } from "../ingest/proc.js";
 import { ytdlpBaseArgs } from "../ingest/ytdlp.js";
-import { checkUrl } from "../ingest/safe-url.js";
+import { checkUrl, FFMPEG_FILE_PROTOCOLS } from "../ingest/safe-url.js";
 import { bin, probeMedia, RenderError, ffmpegError } from "../render/tools.js";
 import { pickEngine, slugify } from "../render/render.js";
 import { buildAss, groupWords as captionLines, timeLines, type GroupOptions } from "../render/captions.js";
@@ -90,7 +90,7 @@ export const DOWNLOAD_LIMITS = ["--no-playlist", "--max-filesize", "4G", "--matc
 /** Downloads the video of a link (up to 1080p) into the folder. Returns the file and the title. */
 async function download(url: string, dir: string, signal?: AbortSignal): Promise<{ path: string; title: string }> {
   const out = join(dir, "source.%(ext)s");
-  const r = await run(bin.ytdlp, [...ytdlpBaseArgs(), "-f", "bv*[height<=1080][ext=mp4]+ba[ext=m4a]/b[height<=1080][ext=mp4]/bv*[height<=1080]+ba/b", "--merge-output-format", "mp4", "--no-part", ...DOWNLOAD_LIMITS, "--print", "after_move:T %(title)j", "--print", "after_move:F %(filepath)j", "-o", out, url], { signal });
+  const r = await run(bin.ytdlp, [...(await ytdlpBaseArgs()), "-f", "bv*[height<=1080][ext=mp4]+ba[ext=m4a]/b[height<=1080][ext=mp4]/bv*[height<=1080]+ba/b", "--merge-output-format", "mp4", "--no-part", ...DOWNLOAD_LIMITS, "--print", "after_move:T %(title)j", "--print", "after_move:F %(filepath)j", "-o", out, url], { signal });
   const { path, title } = parseDownloadOutput(r.stdout, dir);
   // A video over the limits passes with code 0 and no file.
   if (r.code === 0 && !path) throw new RenderError("The video was not downloaded. editin-live edits videos of up to 4 hours and 4 GB, and one video at a time (not a playlist).", "download");
@@ -105,7 +105,7 @@ export async function transcribeRange(file: string, from: number, to: number, op
   for (let at = from; at < to - 0.5; at += size) {
     const len = Math.min(size, to - at);
     const wav = join(dir, `audio-${Math.round(at)}.wav`);
-    const r = await run(bin.ffmpeg, ["-hide_banner", "-loglevel", "error", "-y", "-ss", String(at), "-t", String(len), "-i", file, "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", wav], { signal: opts.signal });
+    const r = await run(bin.ffmpeg, ["-hide_banner", "-loglevel", "error", "-y", "-ss", String(at), "-t", String(len), ...FFMPEG_FILE_PROTOCOLS, "-i", file, "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", wav], { signal: opts.signal });
     if (r.code !== 0) throw new RenderError(`Could not read the audio: ${ffmpegError(r.stderr)}`, "input");
     all.push(...(await opts.transcriber.transcribe({ path: wav, offset: at, duration: len }, { language: opts.language, signal: opts.signal })));
   }
@@ -118,7 +118,7 @@ async function transcribe(file: string, duration: number, opts: EditOptions, dir
   for (let at = 0; at < duration; at += size) {
     const len = Math.min(size, duration - at);
     const wav = join(dir, `audio-${Math.round(at)}.wav`);
-    const r = await run(bin.ffmpeg, ["-hide_banner", "-loglevel", "error", "-y", "-ss", String(at), "-t", String(len), "-i", file, "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", wav], { signal: opts.signal });
+    const r = await run(bin.ffmpeg, ["-hide_banner", "-loglevel", "error", "-y", "-ss", String(at), "-t", String(len), ...FFMPEG_FILE_PROTOCOLS, "-i", file, "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", wav], { signal: opts.signal });
     if (r.code !== 0) throw new RenderError(`Could not read the audio: ${ffmpegError(r.stderr)}`, "input");
     opts.onStatus?.(`Transcribing ${fmt(at)} to ${fmt(at + len)} of ${fmt(duration)}`);
     const segs = await opts.transcriber.transcribe({ path: wav, offset: at, duration: len }, { language: opts.language, signal: opts.signal });
@@ -132,7 +132,7 @@ async function transcribe(file: string, duration: number, opts: EditOptions, dir
  * the sound counts as silence. Music under the voice keeps the level up, so fewer pauses are cut: the safe side.
  */
 export async function detectSilences(file: string, minSeconds: number, noise = -35, signal?: AbortSignal): Promise<{ start: number; end: number }[]> {
-  const r = await run(bin.ffmpeg, ["-hide_banner", "-nostats", "-i", file, "-vn", "-af", `silencedetect=noise=${noise}dB:d=${minSeconds}`, "-f", "null", "-"], { signal });
+  const r = await run(bin.ffmpeg, ["-hide_banner", "-nostats", ...FFMPEG_FILE_PROTOCOLS, "-i", file, "-vn", "-af", `silencedetect=noise=${noise}dB:d=${minSeconds}`, "-f", "null", "-"], { signal });
   const out: { start: number; end: number }[] = [];
   let start: number | null = null;
   for (const line of r.stderr.split("\n")) {
@@ -236,7 +236,8 @@ export async function renderCut(file: string, keep: { start: number; end: number
   const m = media ?? { ...(await probeMedia(file, signal)) };
   const W = m.width & ~1, H = m.height & ~1, FPS = Math.min(60, Math.round(m.fps || 30));
   const layer = captions ? await captionLayer(captions.words, captions.size, captions.duration, dir, look) : null;
-  const inputs: string[] = ["-i", file];
+  // Each file input gets FFMPEG_FILE_PROTOCOLS: a local playlist or list cannot open links.
+  const inputs: string[] = [...FFMPEG_FILE_PROTOCOLS, "-i", file];
   let n = 1;
   const graph: string[] = [];
   let v = "vs";
@@ -257,7 +258,7 @@ export async function renderCut(file: string, keep: { start: number; end: number
     graph.push(`[${v}]ass=${fpath(layer.ass)}${layer.fontsDir ? `:fontsdir=${fpath(layer.fontsDir)}` : ""}[vc]`);
     v = "vc";
   } else if (layer?.list) {
-    inputs.push("-f", "concat", "-safe", "0", "-i", layer.list);
+    inputs.push(...FFMPEG_FILE_PROTOCOLS, "-f", "concat", "-safe", "0", "-i", layer.list);
     graph.push(`[${n}:v]format=rgba[cap];[${v}][cap]overlay=0:${layer.y ?? 0}:eof_action=pass:format=auto[vc]`);
     v = "vc";
     n++;
@@ -265,7 +266,7 @@ export async function renderCut(file: string, keep: { start: number; end: number
   // Watermark.
   if (look.watermark?.image) {
     if (!existsSync(look.watermark.image)) throw new RenderError(`The watermark image is not there: ${look.watermark.image}`, "input");
-    inputs.push("-loop", "1", "-i", look.watermark.image);
+    inputs.push(...FFMPEG_FILE_PROTOCOLS, "-loop", "1", "-i", look.watermark.image);
     const w = Math.round((W * (look.watermark.width ?? 10)) / 100) & ~1;
     const mx = Math.round(W * 0.03), my = Math.round(H * 0.04);
     const pos = look.watermark.position ?? "top-right";
@@ -288,7 +289,7 @@ export async function renderCut(file: string, keep: { start: number; end: number
     const clip = async (path: string, key: string) => {
       if (!existsSync(path)) throw new RenderError(`The ${key} video is not there: ${path}`, "input");
       const info = await probeMedia(path, signal);
-      inputs.push("-i", path);
+      inputs.push(...FFMPEG_FILE_PROTOCOLS, "-i", path);
       const vi = n++;
       graph.push(`[${vi}:v]${norm(`v${key}`)}`);
       if (info.hasAudio) graph.push(`[${vi}:a]${aud(`a${key}`)}`);

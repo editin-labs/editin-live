@@ -12,6 +12,7 @@ import { directMedia, downloadSection, type FetchMethod, type MediaInput } from 
 import { loadCaptionFont } from "./font.js";
 import { rasterCaptions, rasterWatermark } from "./raster.js";
 import { RenderError, bin, ffmpegError, ffmpegFilters, probeMedia } from "./tools.js";
+import { FFMPEG_FILE_PROTOCOLS } from "../ingest/safe-url.js";
 
 /** Seconds of video kept before the first word and after the last, so no sound is cut. */
 const LEAD = 0.1;
@@ -88,7 +89,7 @@ type Plan = {
 async function localPlan(file: string, seek: number, how: Plan["how"], signal?: AbortSignal): Promise<Plan> {
   const m = await probeMedia(file, signal);
   if (!m.width || !m.height) throw new RenderError(`The input has no video: ${file}`, "input");
-  return { inputs: [{ pre: [], url: file }], videoIndex: 0, audioIndex: m.hasAudio ? 0 : null, seek, width: m.width, height: m.height, fps: m.fps, how };
+  return { inputs: [{ pre: [...FFMPEG_FILE_PROTOCOLS], url: file }], videoIndex: 0, audioIndex: m.hasAudio ? 0 : null, seek, width: m.width, height: m.height, fps: m.fps, how };
 }
 
 let warnedNoCaptions = false;
@@ -251,13 +252,13 @@ async function encodeClip(
     let last = "v0";
     graph.push(`${chain}[v0]`);
     if (ov.capList) {
-      args.push("-f", "concat", "-safe", "0", "-i", ov.capList);
+      args.push(...FFMPEG_FILE_PROTOCOLS, "-f", "concat", "-safe", "0", "-i", ov.capList);
       graph.push(`[${n}:v]format=rgba[cap];[${last}][cap]overlay=0:${ov.capY ?? 0}:eof_action=pass:format=auto[v1]`);
       last = "v1";
       n++;
     }
     if (ov.markFile) {
-      args.push("-loop", "1", "-i", ov.markFile);
+      args.push(...FFMPEG_FILE_PROTOCOLS, "-loop", "1", "-i", ov.markFile);
       const m = Math.round(o.out.width * 0.04), mt = Math.round(o.out.height * 0.035);
       graph.push(`[${last}][${n}:v]overlay=W-w-${m}:${mt}:shortest=1:format=auto[v2]`);
       last = "v2";

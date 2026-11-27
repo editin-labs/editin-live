@@ -4,7 +4,9 @@
 // EDITIN_LIVE_ALLOW_PRIVATE_LINKS=1 turns the check off (for a stream on your own network).
 
 import { lookup } from "node:dns/promises";
-import { isIP } from "node:net";
+import { request as httpRequest } from "node:http";
+import { request as httpsRequest } from "node:https";
+import { isIP, type LookupFunction } from "node:net";
 
 /** An error for a link that points at this computer or at a private network. */
 export class UnsafeUrlError extends Error {
@@ -134,13 +136,82 @@ export async function checkUrl(link: string, opts: CheckUrlOptions = {}): Promis
   return url;
 }
 
-/** fetch() for a link that a site gave: each redirect gets the same check as the first link. */
-export async function safeFetch(link: string, init: RequestInit = {}, opts: CheckUrlOptions & { fetch?: typeof fetch } = {}): Promise<Response> {
-  const doFetch = opts.fetch ?? fetch;
+export type GuardCheck = {
+  /** True when a connection to this address and port is not allowed. Default: isBlockedAddress. */
+  blocked?: (address: string, port: number) => boolean;
+  /** For tests: the DNS lookup. */
+  lookup?: (host: string) => Promise<string[]>;
+  env?: Record<string, string | undefined>;
+};
+
+/**
+ * Resolves a host and gives the address to connect to. Throws UnsafeUrlError when one of its
+ * addresses is private. The caller must connect to this address and not resolve the name again,
+ * so a DNS rebinding answer cannot change the address after the check.
+ */
+export async function guardedAddress(host: string, port: number, opts: GuardCheck = {}): Promise<{ address: string; family: 4 | 6 }> {
+  const name = host.replace(/^\[|\]$/g, "");
+  const blocked = opts.blocked ?? ((a: string) => isBlockedAddress(a));
+  const allowAll = (opts.env ?? process.env).EDITIN_LIVE_ALLOW_PRIVATE_LINKS === "1";
+  let addresses: string[];
+  if (isIP(name)) addresses = [name];
+  else {
+    try {
+      addresses = await (opts.lookup ?? dnsLookup)(name);
+    } catch {
+      throw new UnsafeUrlError(`Could not find the host ${name}.`);
+    }
+  }
+  if (!addresses.length) throw new UnsafeUrlError(`Could not find the host ${name}.`);
+  if (!allowAll && addresses.some((a) => blocked(a, port))) throw new UnsafeUrlError(`The host ${name} is on this computer or a private network. editin-live does not read it.`);
+  const address = addresses[0]!;
+  return { address, family: isIP(address) === 6 ? 6 : 4 };
+}
+
+/** The most bytes that safeFetch reads (a playlist is small). */
+const MAX_FETCH_BYTES = 10_000_000;
+
+/** One GET to the address that guardedAddress checked. Node does not resolve the name again. */
+async function pinnedGet(url: URL, init: { headers?: Record<string, string>; signal?: AbortSignal | null }, opts: GuardCheck): Promise<Response> {
+  const port = Number(url.port || (url.protocol === "https:" ? 443 : 80));
+  const pinned = await guardedAddress(url.hostname, port, opts);
+  const lookup: LookupFunction = (_host, options, callback) => {
+    if (options.all) (callback as (e: null, list: { address: string; family: number }[]) => void)(null, [pinned]);
+    else callback(null, pinned.address, pinned.family);
+  };
+  const send = url.protocol === "https:" ? httpsRequest : httpRequest;
+  return new Promise<Response>((done, fail) => {
+    const req = send(url, { method: "GET", headers: init.headers, signal: init.signal ?? undefined, lookup }, (res) => {
+      const chunks: Buffer[] = [];
+      let size = 0;
+      res.on("data", (b: Buffer) => {
+        size += b.length;
+        if (size > MAX_FETCH_BYTES) req.destroy(new Error("The answer is too large."));
+        else chunks.push(b);
+      });
+      res.on("error", fail);
+      res.on("end", () => {
+        const status = res.statusCode ?? 502;
+        const headers = new Headers();
+        for (const [k, v] of Object.entries(res.headers)) if (v !== undefined) headers.set(k, Array.isArray(v) ? v.join(", ") : v);
+        const empty = status === 204 || status === 304 || status < 200;
+        done(new Response(empty ? null : Buffer.concat(chunks), { status: status < 200 ? 502 : status, headers }));
+      });
+    });
+    req.on("error", fail);
+    req.end();
+  });
+}
+
+/**
+ * GET for a link that a site gave (an HLS playlist). Each redirect gets the same check as the first
+ * link, and each connection goes to the address that was checked.
+ */
+export async function safeFetch(link: string, init: { headers?: Record<string, string>; signal?: AbortSignal | null } = {}, opts: CheckUrlOptions & GuardCheck & { fetch?: typeof fetch } = {}): Promise<Response> {
   let at = link;
   for (let hop = 0; hop <= 5; hop++) {
-    await checkUrl(at, opts);
-    const res = await doFetch(at, { ...init, redirect: "manual" });
+    const url = await checkUrl(at, opts);
+    const res = opts.fetch ? await opts.fetch(at, { ...init, redirect: "manual" }) : await pinnedGet(url, init, opts);
     const next = res.status >= 300 && res.status < 400 ? res.headers.get("location") : null;
     if (!next) return res;
     at = new URL(next, at).toString();
@@ -148,5 +219,8 @@ export async function safeFetch(link: string, init: RequestInit = {}, opts: Chec
   throw new UnsafeUrlError("The link redirects too many times.");
 }
 
-/** The ffmpeg input option that limits the protocols of a network stream (no file:, no pipe:). */
-export const FFMPEG_NET_PROTOCOLS = ["-protocol_whitelist", "https,http,tls,tcp,hls,crypto"];
+/** The ffmpeg input option that limits the protocols of a network stream (no file:, no pipe:). Use ffmpegNetArgs, which adds the guard proxy. */
+export const FFMPEG_NET_PROTOCOLS = ["-protocol_whitelist", "https,http,tls,tcp,hls,crypto,httpproxy"];
+
+/** The ffmpeg input option for a local file: a local .m3u8 or ffconcat file cannot open other links. */
+export const FFMPEG_FILE_PROTOCOLS = ["-protocol_whitelist", "file,pipe"];

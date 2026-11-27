@@ -33,7 +33,9 @@ const HINTS: Record<string, string> = {
 export function startProcess(cmd: string, args: string[], opts: SpawnOptions & { signal?: AbortSignal } = {}): ChildProcess {
   hookExit();
   const { signal, ...rest } = opts;
-  const child = spawn(cmd, args, { stdio: ["ignore", "pipe", "pipe"], ...rest });
+  // The guard proxy must see each request of yt-dlp and ffmpeg, so a no_proxy list must not skip it.
+  const env = rest.env ?? Object.fromEntries(Object.entries(process.env).filter(([k]) => k.toLowerCase() !== "no_proxy"));
+  const child = spawn(cmd, args, { stdio: ["ignore", "pipe", "pipe"], ...rest, env });
   live.add(child);
   const onAbort = () => stopProcess(child);
   signal?.addEventListener("abort", onAbort, { once: true });
