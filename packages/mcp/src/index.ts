@@ -9,7 +9,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { JobManager, type JobState } from "./jobs.js";
-import { edit, findLook, liveEdit, mergeLooks, pickLlm, pickTranscriber, type EditResult } from "@editin/live-core";
+import { edit, findLook, liveEdit, mergeLooks, pickLlm, pickTranscriber, sendToEditin, type EditResult } from "@editin/live-core";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -63,7 +63,7 @@ export function createMcpServer(jobs = new JobManager()): McpServer {
   const server = new McpServer({ name: "editin-live", version: VERSION });
 
   // Edits run in the server process. An agent waits a short time, then asks again with get_edit.
-  const edits = new Map<string, { status: "running" | "done" | "failed"; input: string; log: string[]; result?: EditResult; error?: string; done: Promise<void>; stop: AbortController; live: { recorded: number; transcribed: number } | null }>();
+  const edits = new Map<string, { status: "running" | "done" | "failed"; input: string; log: string[]; result?: EditResult; error?: string; done: Promise<void>; stop: AbortController; live: { recorded: number; transcribed: number } | null; captions?: boolean }>();
   const editView = (id: string) => {
     const e = edits.get(id)!;
     if (e.status !== "done" || !e.result) return { edit_id: id, status: e.status, live: e.live ? { recorded_seconds: Math.round(e.live.recorded), transcribed_seconds: Math.round(e.live.transcribed), hint: "Call stop_edit to end the recording and make the edit." } : null, progress: e.log.slice(-3), error: e.error ?? null };
@@ -102,7 +102,7 @@ export function createMcpServer(jobs = new JobManager()): McpServer {
       try {
         const id = randomUUID().slice(0, 8);
         const outDir = join(process.env.EDITIN_LIVE_HOME ?? join(homedir(), ".editin-live"), "edits", id);
-        const entry = { status: "running" as "running" | "done" | "failed", input, log: [] as string[], result: undefined as EditResult | undefined, error: undefined as string | undefined, done: Promise.resolve(), stop: new AbortController(), live: null as { recorded: number; transcribed: number } | null };
+        const entry = { status: "running" as "running" | "done" | "failed", input, log: [] as string[], result: undefined as EditResult | undefined, error: undefined as string | undefined, done: Promise.resolve(), stop: new AbortController(), live: null as { recorded: number; transcribed: number } | null, captions: captions !== false && caption_style !== "none" };
         const common = { outDir, transcriber: pickTranscriber(process.env), llm: chapters === false ? null : pickLlm(process.env), maxPause: max_pause, captions, language, onStatus: (m: string) => entry.log.push(m),
           look: mergeLooks(findLook(), { captions: { style: caption_style, highlight: highlight_color }, zoom }) };
         const job = /^https?:\/\//i.test(input) ? liveEdit(input, { ...common, stop: entry.stop.signal, onLive: (l) => (entry.live = l) }) : edit(input, common);
@@ -141,6 +141,37 @@ export function createMcpServer(jobs = new JobManager()): McpServer {
       if (!e) return fail(new Error(`There is no edit ${edit_id} in this server session.`));
       e.stop.abort();
       return ok({ edit_id, status: e.status, note: "The recording is ending. The edit takes about a minute; call get_edit." });
+    },
+  );
+
+  server.registerTool(
+    "send_to_editin",
+    {
+      title: "Open an edit in Editin",
+      description:
+        "Sends a finished edit to Editin (editin.app, paid), where the user can restyle the captions, add a brand template and B-roll, and post. Needs EDITIN_API_KEY. " +
+        "For captions that the user can restyle, make the edit with captions: false; else the MP4 shows its captions and Editin adds none. Returns the Editin link.",
+      inputSchema: {
+        edit_id: z.string().min(1).optional().describe("An edit of this session (edit_video)."),
+        out_dir: z.string().min(1).optional().describe("Or the output folder of an earlier edit (it has edit.json)."),
+        brand_id: z.string().optional().describe("An Editin brand ID."),
+        folder_id: z.string().optional().describe("An Editin folder ID."),
+        editable_captions: z.boolean().optional().describe("True: the MP4 has no burned captions. Default: known for edit_id, else false."),
+      },
+    },
+    async ({ edit_id, out_dir, brand_id, folder_id, editable_captions }) => {
+      try {
+        const e = edit_id ? edits.get(edit_id) : undefined;
+        if (edit_id && !e) throw new Error(`There is no edit ${edit_id} in this server session. Send out_dir.`);
+        if (e && (e.status !== "done" || !e.result)) throw new Error(`The edit ${edit_id} is ${e.status}. Call get_edit, then try again when it is done.`);
+        const target = e?.result?.planFile ?? out_dir;
+        if (!target) throw new Error("Send edit_id or out_dir.");
+        const editable = editable_captions ?? (e ? !e.captions : false);
+        const r = await sendToEditin(target, { brandId: brand_id, folderId: folder_id, burnedCaptions: !editable });
+        return ok({ video_id: r.videoId, url: r.url, editor_url: r.editorUrl, captions: r.captions, existing: r.existing, hint: "Give the user the url: they watch and comment there, and open the editor from it." });
+      } catch (err) {
+        return fail(err);
+      }
     },
   );
 
