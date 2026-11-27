@@ -1,260 +1,296 @@
 #!/usr/bin/env python3
 """Builds docs/assets/hero.svg: the animated README hero.
 
-Run: python3 docs/assets/make-hero.py
-The logo comes from docs/assets/editin-logo.png (embedded as a data URI, because
-GitHub shows README SVGs as images and does not load outside files).
+Run: python3 docs/assets/make-hero.py <folder of frames>
+The frames come from a free Pexels video (https://www.pexels.com/video/6953426/,
+Pexels license: free to use and change). docs/assets/HERO.md has the ffmpeg commands.
+GitHub shows README SVGs as images and loads no outside files, so every image is
+embedded as a data URI.
 """
-import base64, math, random, subprocess, tempfile, os
+import base64, math, random, sys
 from pathlib import Path
 
 HERE = Path(__file__).parent
-W, H = 1200, 540
-LOOP = 12  # seconds
+FR = Path(sys.argv[1]) if len(sys.argv) > 1 else HERE / "hero-frames"
+W, H = 1200, 600
+LOOP = 12.0
 
-# The logo, made small.
-with tempfile.TemporaryDirectory() as tmp:
-    small = os.path.join(tmp, "logo.png")
-    subprocess.run(["sips", "-Z", "96", str(HERE / "editin-logo.png"), "--out", small], check=True, capture_output=True)
-    LOGO = base64.b64encode(Path(small).read_bytes()).decode()
+def img(name):
+    return "data:image/jpeg;base64," + base64.b64encode((FR / name).read_bytes()).decode()
 
-# The player and the timeline.
-PX, PY, PW, PH = 40, 96, 528, 297
-TX, TY, TW, TH = PX, PY + PH + 22, PW, 44
-# The three moments on the timeline (fractions of the track) and when each one is found (fraction of the loop).
-PLAY_END = 0.75  # the playhead crosses the track in the first 75 % of the loop
-MOMENTS = [(0.13, 0.22, "92"), (0.37, 0.45, "88"), (0.60, 0.68, "95")]
-def found_at(end):
-    return end * PLAY_END
-
-# Waveform bars.
-random.seed(7)
-bars = []
-n = 132
-bw = TW / n
-for i in range(n):
-    x = TX + i * bw
-    base = 0.25 + 0.55 * abs(math.sin(i * 0.37)) * (0.6 + 0.4 * random.random())
-    for a, b, _ in MOMENTS:  # louder in the moments
-        if a <= i / n <= b:
-            base = min(1.0, base + 0.35)
-    h = max(3, base * (TH - 12))
-    bars.append((x + bw * 0.2, TY + TH / 2 - h / 2, bw * 0.6, h))
+def png(path):
+    return "data:image/png;base64," + base64.b64encode(Path(path).read_bytes()).decode()
 
 def pct(x):
-    return f"{x * 100:.2f}%"
-
-def fade_in_at(name, t, shift=8):
-    """Keyframes: hidden until t (fraction of loop), then a short fade up, hold, fade out at the end."""
-    a, b = pct(t), pct(min(t + 0.035, 0.9))
-    return (f"@keyframes {name} {{ 0%,{a} {{ opacity:0; transform: translateY({shift}px); }} "
-            f"{b},92% {{ opacity:1; transform: none; }} 100% {{ opacity:0; transform:none; }} }}")
-
-def draw_at(name, t, length):
-    a, b = pct(t), pct(t + 0.07)
-    L = f"{length:.1f}"
-    return (f"@keyframes {name} {{ 0%,{a} {{ stroke-dashoffset:{L}; }} {b},92% {{ stroke-dashoffset:0; opacity:.85; }} "
-            f"100% {{ stroke-dashoffset:0; opacity:0; }} }} .flow.{name} {{ stroke-dasharray:{L}; stroke-dashoffset:{L}; }}")
-
-def bezier_len(p0, p1, p2, p3, steps=200):
-    """The length of a cubic curve, by small straight steps."""
-    total, prev = 0.0, p0
-    for k in range(1, steps + 1):
-        u = k / steps
-        x = (1-u)**3*p0[0] + 3*(1-u)**2*u*p1[0] + 3*(1-u)*u**2*p2[0] + u**3*p3[0]
-        y = (1-u)**3*p0[1] + 3*(1-u)**2*u*p1[1] + 3*(1-u)*u**2*p2[1] + u**3*p3[1]
-        total += math.hypot(x - prev[0], y - prev[1]); prev = (x, y)
-    return total
+    return f"{max(0, min(100, x * 100)):.2f}%"
 
 css = []
-phones = []
-paths = []
-hl = []
 
-# Phones: centre x, centre y, rotation, scale, crop viewBox of the 160x90 scene, captions, platform, title, likes.
-PHONES = [
-    (722, 262, -7, 0.94, "54.7 0 50.6 90", ("chat called", "it first"), "YouTube Shorts", "0:28", "24.1K"),
-    (900, 250, 0, 1.0, "61 12 39 69.3", ("this changed", "everything"), "TikTok", "0:42", "81.7K"),
-    (1078, 262, 7, 0.94, "57 4 45 80", ("wait for", "the ending"), "Instagram Reels", "0:35", "12.9K"),
+def appear(name, t, dy=6):
+    """Hidden until t (part of the loop), a short fade up, hold, then a fade out at the end."""
+    css.append(f"@keyframes {name} {{ 0%,{pct(t)} {{ opacity:0; transform:translateY({dy}px); }} "
+               f"{pct(t + 0.03)},94% {{ opacity:1; transform:none; }} 100% {{ opacity:0; transform:none; }} }}"
+               f" .{name} {{ animation-name:{name}; }}")
+
+# ---------- Layout ----------
+C1, C1W = 32, 400          # column 1: link, player, timeline
+C2, C2W = 468, 300         # column 2: moment cards
+C3, C3W = 804, 364         # column 3: clips
+TOP = 112                  # step labels
+PLAY0, PLAY1 = 0.08, 0.80  # the playhead crosses the timeline in this part of the loop
+
+PY, PH = 188, 225          # player
+TY, TH = PY + PH + 30, 40  # timeline (room above it for the score tags)
+
+MOMENTS = [
+    # (start, end on the timeline), score, time label, title, hook, thumbnail
+    ((0.16, 0.27), 94, "4:12 – 4:52 · 40 s", "The first two seconds", "“Nobody waits for your intro…”", "thumb-7.jpg"),
+    ((0.43, 0.53), 89, "11:05 – 11:38 · 33 s", "Why I post every day", "“Consistency beats talent…”", "thumb-17.jpg"),
+    ((0.69, 0.79), 86, "18:40 – 19:21 · 41 s", "My worst stream ever", "“Zero viewers for two hours…”", "thumb-26.jpg"),
 ]
-FW, FH = 168, 300  # phone size
 
-for i, ((a, b, score), ph) in enumerate(zip(MOMENTS, PHONES)):
-    t_found = found_at(b)
-    t_phone = t_found + 0.08
-    css.append(fade_in_at(f"h{i}", t_found, 4))
-    css.append(fade_in_at(f"f{i}", t_phone, 10))
-    x1 = TX + a * TW
-    x2 = TX + b * TW
-    hl.append(f'''
-  <g class="a h{i}">
-    <rect x="{x1:.1f}" y="{TY + 3}" width="{x2 - x1:.1f}" height="{TH - 6}" rx="6" fill="#FFA800" fill-opacity=".22" stroke="#FFA800" stroke-width="1.5"/>
-    <rect x="{(x1 + x2) / 2 - 17:.1f}" y="{TY - 24}" width="34" height="18" rx="9" fill="#FFA800"/>
-    <text x="{(x1 + x2) / 2:.1f}" y="{TY - 11}" text-anchor="middle" class="tag">{score}</text>
-  </g>''')
-    cx, cy, rot, sc, vb, (l1, l2), plat, dur, likes = ph
-    # A curve from the moment to the bottom of its phone.
-    sx, sy = (x1 + x2) / 2, TY + TH
-    ex, ey = cx, cy + FH * sc / 2 + 44
-    css.append(draw_at(f"p{i}", t_found + 0.01, bezier_len((sx, sy), (sx, sy + 34), (ex, ey + 34), (ex, ey))))
-    paths.append(f'<path class="flow p{i}" d="M{sx:.1f} {sy:.1f} C{sx:.1f} {sy + 34:.1f}, {ex:.1f} {ey + 34:.1f}, {ex:.1f} {ey:.1f}"/>')
-    paths.append(f'<circle class="a f{i}" cx="{ex:.1f}" cy="{ey:.1f}" r="3.5" fill="#FFA800"/>')
-    sw, shh = FW - 12, FH - 12
-    w1a, w1b = l2.split(" ", 1) if " " in l2 else (l2, "")
-    phones.append(f'''
-  <g transform="translate({cx} {cy}) rotate({rot}) scale({sc})">
-   <g class="a f{i}">
-    <rect x="{-FW / 2 + 4}" y="{-FH / 2 + 10}" width="{FW}" height="{FH}" rx="26" fill="#000" opacity=".45" filter="url(#soft)"/>
-    <rect x="{-FW / 2}" y="{-FH / 2}" width="{FW}" height="{FH}" rx="26" fill="#0a0a0a" stroke="#2a2a2e"/>
-    <g clip-path="url(#screen)">
-      <svg x="{-sw / 2}" y="{-shh / 2}" width="{sw}" height="{shh}" viewBox="{vb}" preserveAspectRatio="xMidYMid slice"><use href="#scene" xlink:href="#scene" width="160" height="90"/></svg>
-      <rect x="{-sw / 2}" y="{-shh / 2}" width="{sw}" height="{shh}" fill="url(#shade)"/>
-      <rect x="{-sw / 2 + 10}" y="{-shh / 2 + 12}" width="62" height="20" rx="10" fill="#FFA800"/>
-      <text x="{-sw / 2 + 41}" y="{-shh / 2 + 26}" text-anchor="middle" class="tag">Score {score}</text>
-      <text x="-6" y="72" text-anchor="middle" class="cap">{l1}</text>
-      <text x="-6" y="96" text-anchor="middle" class="cap hl">{l2}</text>
-      <g class="side" transform="translate({sw / 2 - 20} -14)">
-        <path d="M0 4 C0 -2 8 -2 8 3 C8 -2 16 -2 16 4 C16 10 8 14 8 16 C8 14 0 10 0 4Z" fill="#fff"/>
-        <text x="8" y="30" text-anchor="middle" class="tiny">{likes}</text>
-        <rect x="1" y="40" width="14" height="11" rx="4" fill="#fff"/><path d="M4 51 l0 4 l4 -4z" fill="#fff"/>
-        <text x="8" y="68" text-anchor="middle" class="tiny">1.2K</text>
-        <path d="M2 86 l12 -6 l0 12 z" fill="#fff"/>
-      </g>
-      <text x="{-sw / 2 + 12}" y="{shh / 2 - 30}" class="handle">@yourchannel</text>
-      <text x="{-sw / 2 + 12}" y="{shh / 2 - 14}" class="tiny" style="text-anchor:start">#live #clips · {dur}</text>
+def found(end):
+    return PLAY0 + end * (PLAY1 - PLAY0)
+
+# ---------- Waveform ----------
+random.seed(4)
+N = 100
+bw = C1W / N
+wave = []
+for i in range(N):
+    v = 0.22 + 0.5 * abs(math.sin(i * 0.41)) * (0.55 + 0.45 * random.random())
+    for (a, b), *_ in MOMENTS:
+        if a <= i / N <= b:
+            v = min(1.0, v + 0.38)
+    h = max(3, v * (TH - 12))
+    wave.append(f'<rect x="{C1 + i * bw + bw * .22:.1f}" y="{TY + TH / 2 - h / 2:.1f}" width="{bw * .56:.2f}" height="{h:.1f}" rx="1"/>')
+
+# ---------- Timeline highlights and cards ----------
+marks, cards = [], []
+for k, ((a, b), score, tl, title, hook, thumb) in enumerate(MOMENTS):
+    t = found(b)
+    appear(f"h{k}", t, 3)
+    appear(f"k{k}", t + 0.02, 8)
+    x1, x2 = C1 + a * C1W, C1 + b * C1W
+    marks.append(f'''
+    <g class="a h{k}">
+      <rect x="{x1:.1f}" y="{TY + 3}" width="{x2 - x1:.1f}" height="{TH - 6}" rx="6" fill="#FFA800" fill-opacity=".2" stroke="#FFA800" stroke-width="1.5"/>
+      <rect x="{(x1 + x2) / 2 - 15:.1f}" y="{TY - 22}" width="30" height="17" rx="8.5" fill="#FFA800"/>
+      <text x="{(x1 + x2) / 2:.1f}" y="{TY - 10}" text-anchor="middle" class="tag">{score}</text>
+    </g>''')
+    y = TOP + 16 + k * 100
+    cards.append(f'''
+    <g class="a k{k}">
+      <rect x="{C2}" y="{y}" width="{C2W}" height="88" rx="14" class="card"/>
+      <clipPath id="th{k}"><rect x="{C2 + 10}" y="{y + 10}" width="112" height="68" rx="8"/></clipPath>
+      <image x="{C2 + 10}" y="{y + 10}" width="112" height="68" preserveAspectRatio="xMidYMid slice" clip-path="url(#th{k})" href="{img(thumb)}"/>
+      <rect x="{C2 + 14}" y="{y + 58}" width="34" height="16" rx="5" fill="#000" fill-opacity=".6"/>
+      <text x="{C2 + 31}" y="{y + 70}" text-anchor="middle" class="dur">{tl.split("· ")[1]}</text>
+      <text x="{C2 + 134}" y="{y + 27}" class="meta">{tl.split(" ·")[0]}</text>
+      <text x="{C2 + 134}" y="{y + 48}" class="ctitle">{title}</text>
+      <text x="{C2 + 134}" y="{y + 68}" class="hook">{hook}</text>
+      <rect x="{C2 + C2W - 46}" y="{y + 13}" width="36" height="20" rx="10" fill="#FFA800"/>
+      <text x="{C2 + C2W - 28}" y="{y + 27}" text-anchor="middle" class="tag">{score}</text>
+    </g>''')
+
+# ---------- Phones ----------
+def phone(cx, cy, w, h, rot, frames, score, cap1, cap2, likes, cls, main=False, side=0):
+    sw, sh = w - 10, h - 10
+    imgs = "".join(
+        f'<image class="{"fa" if i == 0 else "fb"}" x="{-sw / 2}" y="{-sh / 2}" width="{sw}" height="{sh}" preserveAspectRatio="xMidYMid slice" href="{img(f)}"/>'
+        for i, f in enumerate(frames))
+    fs = 17 if main else 13
+    # The x and anchor of the captions: the centre for the front phone, the free side for a back phone.
+    cx_cap, anchor = (0, "middle") if side == 0 else ((-sw / 2 + 10, "start") if side < 0 else (sw / 2 - 10, "end"))
+    cy1 = sh / 2 - (96 if main else 70)
+    if main:
+        # Word by word: the word that is said now is yellow.
+        w2a, w2b = cap2.split(" ", 1)
+        line2 = (f'<text x="0" y="{cy1 + fs + 6}" text-anchor="middle" class="cap" style="font-size:{fs}px">'
+                 f'<tspan class="wA">{w2a}</tspan> <tspan class="wB">{w2b}</tspan></text>')
+    else:
+        line2 = f'<text x="{cx_cap}" y="{cy1 + fs + 5}" text-anchor="{anchor}" class="cap hl" style="font-size:{fs}px">{cap2}</text>'
+    ui = ""
+    if main:
+        ui = f'''
+        <g transform="translate({sw / 2 - 24} {-20})">
+          <path d="M2 5 C2 -1 10 -1 10 4 C10 -1 18 -1 18 5 C18 11 10 15 10 17 C10 15 2 11 2 5Z" fill="#fff"/>
+          <text x="10" y="31" text-anchor="middle" class="tiny">{likes}</text>
+          <rect x="3" y="42" width="14" height="11" rx="4" fill="#fff"/><path d="M6 53 l0 4 l4 -4z" fill="#fff"/>
+          <text x="10" y="70" text-anchor="middle" class="tiny">1.4K</text>
+          <path d="M4 86 l13 -6 l0 12 z" fill="#fff"/>
+          <text x="10" y="106" text-anchor="middle" class="tiny">Share</text>
+        </g>
+        <text x="{-sw / 2 + 12}" y="{sh / 2 - 34}" class="handle">@yourchannel</text>
+        <text x="{-sw / 2 + 12}" y="{sh / 2 - 19}" class="tiny" style="text-anchor:start">The first two seconds · #podcast</text>
+        <rect x="{-sw / 2 + 12}" y="{sh / 2 - 9}" width="{sw - 24}" height="2.5" rx="1.25" fill="#fff" fill-opacity=".3"/>
+        <rect class="prog" x="{-sw / 2 + 12}" y="{sh / 2 - 9}" width="{sw - 24}" height="2.5" rx="1.25" fill="#fff"/>'''
+    return f'''
+  <g transform="translate({cx} {cy}) rotate({rot})">
+   <g class="a {cls}">
+    <rect x="{-w / 2 + 3}" y="{-h / 2 + 12}" width="{w}" height="{h}" rx="{w * .14:.1f}" fill="#000" opacity=".3" filter="url(#soft)"/>
+    <rect x="{-w / 2}" y="{-h / 2}" width="{w}" height="{h}" rx="{w * .14:.1f}" fill="#0b0b0c" stroke="#3a3a3f"/>
+    <clipPath id="s{cls}"><rect x="{-sw / 2}" y="{-sh / 2}" width="{sw}" height="{sh}" rx="{w * .12:.1f}"/></clipPath>
+    <g clip-path="url(#s{cls})">
+      {imgs}
+      <rect x="{-sw / 2}" y="{-sh / 2}" width="{sw}" height="{sh}" fill="url(#shade)"/>
+      <rect x="{-sw / 2 + 10}" y="{-sh / 2 + 24}" width="{58 if main else 48}" height="{19 if main else 16}" rx="9" fill="#FFA800"/>
+      <text x="{-sw / 2 + 10 + (29 if main else 24)}" y="{-sh / 2 + (37.5 if main else 35.5)}" text-anchor="middle" class="tag" style="font-size:{10 if main else 8.5}px">Score {score}</text>
+      <text x="{cx_cap}" y="{cy1}" text-anchor="{anchor}" class="cap" style="font-size:{fs}px">{cap1}</text>
+      {line2}
+      {ui}
     </g>
-    <rect x="-22" y="{-FH / 2 + 10}" width="44" height="10" rx="5" fill="#0a0a0a"/>
-    <text x="0" y="{FH / 2 + 26}" text-anchor="middle" class="plat">{plat}</text>
+    <rect x="{-w * .13:.1f}" y="{-h / 2 + 9}" width="{w * .26:.1f}" height="{h * .026:.1f}" rx="{h * .013:.1f}" fill="#0b0b0c"/>
    </g>
-  </g>''')
+  </g>'''
 
-# Chat lines in the player.
-CHAT = [("mia_k", "CLIP THAT", "#f472b6", 0.10), ("dev0ps", "no way that worked", "#60a5fa", 0.28), ("sam", "chat called it", "#34d399", 0.46), ("jo", "W stream", "#fbbf24", 0.62)]
-chat = []
-for j, (who, msg, col, t) in enumerate(CHAT):
-    css.append(fade_in_at(f"c{j}", t, 6))
-    y = PY + 150 + j * 30
-    chat.append(f'<g class="a c{j}"><text x="{PX + PW - 150}" y="{y}" class="chat"><tspan fill="{col}" font-weight="600">{who}</tspan> {msg}</text></g>')
+appear("pm", found(MOMENTS[0][0][1]) + 0.06, 10)
+appear("pb1", found(MOMENTS[1][0][1]) + 0.06, 10)
+appear("pb2", found(MOMENTS[2][0][1]) + 0.06, 10)
 
-bars_svg = "\n    ".join(f'<rect x="{x:.1f}" y="{y:.1f}" width="{w:.2f}" height="{h:.1f}" rx="1"/>' for x, y, w, h in bars)
+PCX = C3 + C3W / 2
+phones = (
+    phone(PCX - 108, TOP + 212, 150, 268, -7, ["back-2.jpg"], 89, "post", "daily", "", "pb1", side=-1)
+    + phone(PCX + 108, TOP + 212, 150, 268, 7, ["back-1.jpg"], 86, "zero", "viewers", "", "pb2", side=1)
+    + phone(PCX, TOP + 196, 196, 350, 0, ["phone-a.jpg", "phone-b.jpg"], 94, "nobody waits", "for intros", "38.2K", "pm", main=True)
+)
 
-svg = f'''<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 {W} {H}" width="{W}" height="{H}" role="img" aria-labelledby="t d">
+LOGO = png(HERE / "editin-logo.png")
+
+svg = f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}" role="img" aria-labelledby="t d">
   <title id="t">editin-live turns a live stream into short vertical clips while you are still live</title>
-  <desc id="d">A live stream plays with chat. On its timeline, the best moments light up with a score. Each moment becomes a 9:16 clip with word captions for YouTube Shorts, TikTok and Instagram Reels.</desc>
+  <desc id="d">Step 1: paste a live stream link; the stream plays and its timeline shows the best moments light up with a score. Step 2: the moments arrive as cards with a thumbnail, time, title and hook. Step 3: each moment becomes a 9:16 clip with word captions, ready for TikTok, YouTube Shorts and Instagram Reels.</desc>
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#101014"/><stop offset="1" stop-color="#0a0a0c"/></linearGradient>
-    <radialGradient id="glow" cx=".72" cy=".45" r=".55"><stop offset="0" stop-color="#FFA800" stop-opacity=".16"/><stop offset="1" stop-color="#FFA800" stop-opacity="0"/></radialGradient>
-    <linearGradient id="room" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2e1065"/><stop offset=".55" stop-color="#1e1b4b"/><stop offset="1" stop-color="#0c4a6e"/></linearGradient>
-    <linearGradient id="shade" x1="0" y1="0" x2="0" y2="1"><stop offset=".45" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".7"/></linearGradient>
-    <linearGradient id="hoodie" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFB733"/><stop offset="1" stop-color="#E08E00"/></linearGradient>
-    <filter id="soft" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="10"/></filter>
-    <filter id="neon" x="-50%" y="-200%" width="200%" height="500%"><feGaussianBlur stdDeviation="1.6"/></filter>
-    <clipPath id="player"><rect x="{PX}" y="{PY}" width="{PW}" height="{PH}" rx="14"/></clipPath>
-    <clipPath id="screen"><rect x="{-(FW - 12) / 2}" y="{-(FH - 12) / 2}" width="{FW - 12}" height="{FH - 12}" rx="21"/></clipPath>
-    <!-- The stream scene, 160 x 90. The phones show 9:16 crops of it, the same as the real tool. -->
-    <symbol id="scene" viewBox="0 0 160 90" overflow="hidden">
-      <rect width="160" height="90" fill="url(#room)"/>
-      <rect x="8" y="10" width="34" height="22" rx="2" fill="#0f172a" opacity=".7"/>
-      <rect x="10" y="12" width="30" height="18" rx="1.5" fill="#38bdf8" opacity=".25"/>
-      <rect x="112" y="16" width="38" height="2.2" rx="1" fill="#1f1147"/>
-      <rect x="114" y="9" width="5" height="7" rx="1" fill="#f472b6"/><rect x="121" y="11" width="4" height="5" rx="1" fill="#a78bfa"/>
-      <rect x="127" y="8" width="6" height="8" rx="1" fill="#34d399"/><rect x="136" y="12" width="5" height="4" rx="1" fill="#fbbf24"/>
-      <rect x="0" y="4" width="160" height="1.6" fill="#FFA800" filter="url(#neon)"/>
-      <rect x="0" y="4" width="160" height=".8" fill="#FFD27A"/>
-      <circle cx="80" cy="44" r="30" fill="#a78bfa" opacity=".18"/>
-      <path d="M54 90 C54 70 64 62 80 62 C96 62 106 70 106 90Z" fill="url(#hoodie)"/>
-      <path d="M72 62 L80 72 L88 62" fill="none" stroke="#B87400" stroke-width="1.6"/>
-      <rect x="76" y="54" width="8" height="9" fill="#e0a87a"/>
-      <circle cx="80" cy="44" r="13" fill="#f2c094"/>
-      <path d="M67 43 C66 30 76 27 82 28 C90 29 95 34 93 43 C90 37 84 35 78 36 C73 37 69 39 67 43Z" fill="#3b2416"/>
-      <circle cx="75.5" cy="45" r="1.3" fill="#1c1917"/><circle cx="84.5" cy="45" r="1.3" fill="#1c1917"/>
-      <path d="M75 50.5 Q80 54.5 85 50.5" fill="none" stroke="#7c2d12" stroke-width="1.3" stroke-linecap="round"/>
-      <path d="M65 45 C65 27 95 27 95 45" fill="none" stroke="#111827" stroke-width="2.6"/>
-      <rect x="62" y="41" width="6" height="10" rx="2.5" fill="#111827"/><rect x="92" y="41" width="6" height="10" rx="2.5" fill="#111827"/>
-      <path d="M95 49 C100 54 98 58 90 58" fill="none" stroke="#111827" stroke-width="1.4"/>
-      <rect x="86" y="56" width="5" height="4" rx="2" fill="#374151"/>
-      <rect x="0" y="80" width="160" height="10" fill="#0b1020"/>
-      <rect x="20" y="78" width="34" height="3" rx="1.5" fill="#1f2937"/>
-    </symbol>
+    <linearGradient id="shade" x1="0" y1="0" x2="0" y2="1"><stop offset=".4" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".72"/></linearGradient>
+    <linearGradient id="ptop" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#000" stop-opacity=".45"/><stop offset=".3" stop-color="#000" stop-opacity="0"/><stop offset=".7" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".6"/></linearGradient>
+    <filter id="soft" x="-25%" y="-25%" width="150%" height="150%"><feGaussianBlur stdDeviation="9"/></filter>
+    <clipPath id="player"><rect x="{C1}" y="{PY}" width="{C1W}" height="{PH}" rx="12"/></clipPath>
   </defs>
   <style>
-    text {{ font-family: ui-sans-serif, -apple-system, "Segoe UI", Inter, Helvetica, Arial, sans-serif; }}
-    .title {{ font-size: 22px; font-weight: 600; fill: #f4f1ea; letter-spacing: -.01em; }}
-    .sub {{ font-size: 13px; fill: #a1a1aa; }}
-    .pill {{ font-size: 12px; fill: #e4e4e7; }}
-    .pillbg {{ fill: #18181b; stroke: #27272a; }}
+    :root {{ --bg:#ffffff; --card:#f7f7f8; --line:#e6e6e9; --fg:#0a0a0a; --mute:#6b6b73; --btn:#0a0a0a; --btnt:#fff; --wave:#d4d4d8; }}
+    @media (prefers-color-scheme: dark) {{
+      :root {{ --bg:#0d1117; --card:#161b22; --line:#2b3138; --fg:#f0f6fc; --mute:#8b949e; --btn:#f0f6fc; --btnt:#0d1117; --wave:#3a414a; }}
+    }}
+    text {{ font-family: ui-sans-serif, -apple-system, "Segoe UI", Inter, Helvetica, Arial, sans-serif; fill: var(--fg); }}
+    .bg {{ fill: var(--bg); stroke: var(--line); }}
+    .card {{ fill: var(--card); stroke: var(--line); }}
+    .brand {{ font-size: 22px; font-weight: 600; letter-spacing: -.01em; }}
+    .sub {{ font-size: 13px; fill: var(--mute); }}
+    .pill {{ font-size: 12px; }}
+    .step {{ font-size: 13px; fill: var(--mute); }}
+    .step tspan {{ font-weight: 600; fill: var(--fg); }}
+    .note {{ font-size: 11.5px; fill: var(--mute); }}
+    .meta {{ font-size: 11px; fill: var(--mute); }}
+    .ctitle {{ font-size: 14.5px; font-weight: 600; }}
+    .hook {{ font-size: 11px; fill: var(--mute); }}
     .tag {{ font-size: 10.5px; font-weight: 700; fill: #111; }}
-    .cap {{ font-size: 18px; font-weight: 800; fill: #fff; paint-order: stroke; stroke: #000; stroke-width: 4px; stroke-linejoin: round; }}
+    .dur {{ font-size: 9.5px; fill: #fff; }}
+    .url {{ font-size: 12.5px; }}
+    .btn {{ fill: var(--btn); }} .btnt {{ fill: var(--btnt); font-size: 12px; font-weight: 600; }}
+    .ov {{ fill: #fff; font-size: 11px; font-weight: 600; }}
+    .cap {{ font-weight: 800; fill: #fff; paint-order: stroke; stroke: #000; stroke-width: 4px; stroke-linejoin: round; }}
     .cap.hl {{ fill: #FACC15; }}
-    .tiny {{ font-size: 9px; fill: #fff; }}
-    .handle {{ font-size: 11px; font-weight: 600; fill: #fff; }}
-    .plat {{ font-size: 12px; fill: #a1a1aa; }}
-    .chat {{ font-size: 12px; fill: #f4f4f5; }}
-    .label {{ font-size: 12px; fill: #71717a; }}
+    .tiny {{ font-size: 8.5px; fill: #fff; }}
+    .handle {{ font-size: 11px; font-weight: 700; fill: #fff; }}
+    .chip {{ fill: var(--card); stroke: var(--line); }} .chipt {{ font-size: 11.5px; }}
+    .wave rect {{ fill: var(--wave); }}
+    .arrow {{ stroke: var(--mute); stroke-opacity: .5; stroke-width: 1.5; fill: none; }}
+
     .live {{ animation: pulse 1.6s ease-in-out infinite; }}
-    .wave rect {{ fill: #3f3f46; }}
-    .played {{ fill: #FFA800; opacity: .9; transform-box: fill-box; transform-origin: left center; animation: play {LOOP}s linear infinite; }}
+    @keyframes pulse {{ 0%,100% {{ opacity:1; }} 50% {{ opacity:.4; }} }}
+    /* The stream: three real frames that fade into each other. */
+    .pf0 {{ opacity: 1; }}
+    .pf1 {{ opacity: 0; animation: pfa {LOOP}s linear infinite; }} .pf2 {{ opacity: 0; animation: pfb {LOOP}s linear infinite; }}
+    @keyframes pfa {{ 0%,30% {{ opacity:0; }} 34%,63% {{ opacity:1; }} 67%,100% {{ opacity:0; }} }}
+    @keyframes pfb {{ 0%,63% {{ opacity:0; }} 67%,96% {{ opacity:1; }} 100% {{ opacity:0; }} }}
+    .fb {{ animation: fb 3s ease-in-out infinite alternate; opacity: 0; }}
+    @keyframes fb {{ 0%,40% {{ opacity:0; }} 60%,100% {{ opacity:1; }} }}
+    .wA {{ animation: wA 1.8s steps(1) infinite; }} .wB {{ animation: wB 1.8s steps(1) infinite; }}
+    @keyframes wA {{ 0% {{ fill:#FACC15; }} 50% {{ fill:#fff; }} }}
+    @keyframes wB {{ 0% {{ fill:#fff; }} 50% {{ fill:#FACC15; }} }}
+    .prog {{ transform-box: fill-box; transform-origin: left center; animation: prog 6s linear infinite; }}
+    @keyframes prog {{ 0% {{ transform: scaleX(0); }} 100% {{ transform: scaleX(1); }} }}
+    .played {{ fill: #FFA800; transform-box: fill-box; transform-origin: left center; animation: play {LOOP}s linear infinite; }}
     .head {{ animation: head {LOOP}s linear infinite; }}
-    .flow {{ fill: none; stroke: #FFA800; stroke-width: 1.6; opacity: .85; }}
+    @keyframes play {{ 0%,{pct(PLAY0)} {{ transform: scaleX(0); }} {pct(PLAY1)},100% {{ transform: scaleX(1); }} }}
+    @keyframes head {{ 0%,{pct(PLAY0)} {{ transform: translateX(0); }} {pct(PLAY1)},100% {{ transform: translateX({C1W}px); }} }}
+    .press {{ animation: press {LOOP}s infinite; opacity: 0; }}
+    @keyframes press {{ 0%,4% {{ opacity:0; }} 5%,7% {{ opacity:1; }} 9%,100% {{ opacity:0; }} }}
     .a {{ opacity: 0; transform-box: fill-box; animation-duration: {LOOP}s; animation-iteration-count: infinite; animation-timing-function: cubic-bezier(.2,.7,.2,1); }}
-    .flow.p0 {{ animation: p0 {LOOP}s infinite; }} .flow.p1 {{ animation: p1 {LOOP}s infinite; }} .flow.p2 {{ animation: p2 {LOOP}s infinite; }}
-    .h0 {{ animation-name: h0; }} .h1 {{ animation-name: h1; }} .h2 {{ animation-name: h2; }}
-    .f0 {{ animation-name: f0; }} .f1 {{ animation-name: f1; }} .f2 {{ animation-name: f2; }}
-    .c0 {{ animation-name: c0; }} .c1 {{ animation-name: c1; }} .c2 {{ animation-name: c2; }} .c3 {{ animation-name: c3; }}
-    @keyframes pulse {{ 0%,100% {{ opacity: 1; }} 50% {{ opacity: .45; }} }}
-    @keyframes play {{ 0% {{ transform: scaleX(0); }} {pct(PLAY_END)},100% {{ transform: scaleX(1); }} }}
-    @keyframes head {{ 0% {{ transform: translateX(0); }} {pct(PLAY_END)},100% {{ transform: translateX({TW}px); }} }}
     {chr(10).join("    " + c for c in css)}
     @media (prefers-reduced-motion: reduce) {{
-      .a, .flow, .played, .head, .live {{ animation: none !important; opacity: 1; transform: none; stroke-dashoffset: 0; }}
-      .head {{ transform: translateX({TW}px); }}
+      .a, .played, .head, .live, .wA, .wB, .prog {{ animation: none !important; opacity: 1; transform: none; }}
+      .head {{ transform: translateX({C1W}px); }}
+      .fb, .press {{ animation: none; opacity: 0; }}
+      .pf1, .pf2 {{ animation: none; opacity: 0; }}
+      .wA {{ fill: #FACC15; }}
     }}
   </style>
 
-  <rect width="{W}" height="{H}" rx="20" fill="url(#bg)"/>
-  <rect width="{W}" height="{H}" rx="20" fill="url(#glow)"/>
+  <rect x=".5" y=".5" width="{W - 1}" height="{H - 1}" rx="20" class="bg"/>
 
   <!-- Header -->
-  <image x="40" y="28" width="40" height="40" href="data:image/png;base64,{LOGO}" xlink:href="data:image/png;base64,{LOGO}"/>
-  <text x="92" y="47" class="title">editin-live</text>
-  <text x="92" y="65" class="sub">Live stream in. Short clips out. Free and open source.</text>
-  <g transform="translate({W - 40} 36)">
-    <rect x="-496" y="0" width="150" height="28" rx="14" class="pillbg"/><text x="-421" y="18.5" text-anchor="middle" class="pill">First moment in ~20 s</text>
-    <rect x="-336" y="0" width="160" height="28" rx="14" class="pillbg"/><text x="-256" y="18.5" text-anchor="middle" class="pill">$0 with local models</text>
-    <rect x="-166" y="0" width="166" height="28" rx="14" class="pillbg"/><text x="-83" y="18.5" text-anchor="middle" class="pill">MCP for Claude &amp; Cursor</text>
+  <image x="32" y="28" width="40" height="40" href="{LOGO}"/>
+  <text x="84" y="47" class="brand">editin-live</text>
+  <text x="84" y="65" class="sub">Live stream in. Short clips out. Free and open source.</text>
+  <g transform="translate({W - 32} 34)">
+    <rect x="-506" y="0" width="152" height="28" rx="14" class="chip"/><text x="-430" y="18.5" text-anchor="middle" class="pill">First moment in ~20 s</text>
+    <rect x="-344" y="0" width="160" height="28" rx="14" class="chip"/><text x="-264" y="18.5" text-anchor="middle" class="pill">$0 with local models</text>
+    <rect x="-174" y="0" width="174" height="28" rx="14" class="chip"/><text x="-87" y="18.5" text-anchor="middle" class="pill">MCP for Claude &amp; Cursor</text>
   </g>
 
-  <!-- The live stream -->
+  <!-- 1. The live stream -->
+  <text x="{C1}" y="{TOP}" class="step"><tspan>1</tspan>  Paste a live stream link</text>
+  <rect x="{C1}" y="{TOP + 16}" width="{C1W}" height="44" rx="22" class="card"/>
+  <circle class="live" cx="{C1 + 22}" cy="{TOP + 38}" r="4" fill="#ef4444"/>
+  <text x="{C1 + 34}" y="{TOP + 42.5}" class="url">youtube.com/live/podcast-ep-42</text>
+  <rect x="{C1 + C1W - 92}" y="{TOP + 22}" width="86" height="32" rx="16" class="btn"/>
+  <text x="{C1 + C1W - 49}" y="{TOP + 42.5}" text-anchor="middle" class="btnt">Find clips</text>
+  <rect class="press" x="{C1 + C1W - 92}" y="{TOP + 22}" width="86" height="32" rx="16" fill="#FFA800" fill-opacity=".35"/>
+
   <g clip-path="url(#player)">
-    <svg x="{PX}" y="{PY}" width="{PW}" height="{PH}" viewBox="0 0 160 90" preserveAspectRatio="xMidYMid slice"><use href="#scene" xlink:href="#scene" width="160" height="90"/></svg>
-    <rect x="{PX + PW - 166}" y="{PY}" width="166" height="{PH}" fill="#000" opacity=".35"/>
-    <text x="{PX + PW - 150}" y="{PY + 122}" class="label" style="fill:#d4d4d8">Live chat</text>
-    {chr(10).join("    " + c for c in chat)}
+    <image class="pf pf0" x="{C1}" y="{PY}" width="{C1W}" height="{PH}" preserveAspectRatio="xMidYMid slice" href="{img("player-2.jpg")}"/>
+    <image class="pf pf1" x="{C1}" y="{PY}" width="{C1W}" height="{PH}" preserveAspectRatio="xMidYMid slice" href="{img("player-12.jpg")}"/>
+    <image class="pf pf2" x="{C1}" y="{PY}" width="{C1W}" height="{PH}" preserveAspectRatio="xMidYMid slice" href="{img("player-22.jpg")}"/>
+    <rect x="{C1}" y="{PY}" width="{C1W}" height="{PH}" fill="url(#ptop)"/>
   </g>
-  <rect x="{PX}" y="{PY}" width="{PW}" height="{PH}" rx="14" fill="none" stroke="#27272a"/>
-  <rect x="{PX + 14}" y="{PY + 14}" width="50" height="22" rx="6" fill="#ef4444"/>
-  <circle class="live" cx="{PX + 26}" cy="{PY + 25}" r="3.5" fill="#fff"/>
-  <text x="{PX + 34}" y="{PY + 29.5}" style="font-size:11.5px;font-weight:700;fill:#fff">LIVE</text>
-  <rect x="{PX + 70}" y="{PY + 14}" width="104" height="22" rx="6" fill="#000" opacity=".55"/>
-  <text x="{PX + 122}" y="{PY + 29.5}" text-anchor="middle" style="font-size:11.5px;fill:#fff">12.4K watching</text>
+  <rect x="{C1}" y="{PY}" width="{C1W}" height="{PH}" rx="12" fill="none" stroke="var(--line)"/>
+  <rect x="{C1 + 12}" y="{PY + 12}" width="48" height="20" rx="5" fill="#ef4444"/>
+  <circle class="live" cx="{C1 + 23}" cy="{PY + 22}" r="3.2" fill="#fff"/>
+  <text x="{C1 + 30}" y="{PY + 26}" class="ov">LIVE</text>
+  <rect x="{C1 + 66}" y="{PY + 12}" width="96" height="20" rx="5" fill="#000" fill-opacity=".5"/>
+  <text x="{C1 + 114}" y="{PY + 26}" text-anchor="middle" class="ov" style="font-weight:500">3.2K watching</text>
+  <text x="{C1 + 14}" y="{PY + PH - 14}" class="ov">Ep. 42 · How to grow on short video</text>
 
-  <!-- The timeline: the moments light up when the playhead passes them -->
-  <rect x="{TX}" y="{TY}" width="{TW}" height="{TH}" rx="10" fill="#141417" stroke="#27272a"/>
-  <g class="wave">
-    {bars_svg}
+  <rect x="{C1}" y="{TY}" width="{C1W}" height="{TH}" rx="10" class="card"/>
+  <g class="wave">{"".join(wave)}</g>
+  <rect class="played" x="{C1}" y="{TY + TH - 3}" width="{C1W}" height="3" rx="1.5"/>
+  {"".join(marks)}
+  <g class="head"><rect x="{C1 - 1}" y="{TY - 4}" width="2" height="{TH + 8}" rx="1" fill="var(--fg)"/></g>
+  <text x="{C1}" y="{TY + TH + 24}" class="note">Reads the last 15 minutes first, then follows the stream.</text>
+  <text x="{C1}" y="{TY + TH + 40}" class="note">Works with YouTube Live, Twitch, VODs and podcasts.</text>
+
+  <path class="arrow" d="M{C1 + C1W + 10} {TOP + 38} h16 m-5 -5 l5 5 l-5 5"/>
+
+  <!-- 2. The moments -->
+  <text x="{C2}" y="{TOP}" class="step"><tspan>2</tspan>  The best moments arrive</text>
+  {"".join(cards)}
+  <text x="{C2}" y="{TOP + 330}" class="note">Each moment has a hook, a full thought and a payoff.</text>
+  <text x="{C2}" y="{TOP + 346}" class="note">About 20 seconds to the first one. More while you stream.</text>
+
+  <path class="arrow" d="M{C2 + C2W + 10} {TOP + 38} h16 m-5 -5 l5 5 l-5 5"/>
+
+  <!-- 3. The clips -->
+  <text x="{C3}" y="{TOP}" class="step"><tspan>3</tspan>  Clips, ready to post</text>
+  {phones}
+  <g transform="translate({PCX} {TOP + 404})">
+    <rect x="-176" y="0" width="92" height="26" rx="13" class="chip"/><text x="-130" y="17" text-anchor="middle" class="chipt">9:16 MP4</text>
+    <rect x="-76" y="0" width="122" height="26" rx="13" class="chip"/><text x="-15" y="17" text-anchor="middle" class="chipt">Word captions</text>
+    <rect x="54" y="0" width="122" height="26" rx="13" class="chip"/><text x="115" y="17" text-anchor="middle" class="chipt">SRT subtitles</text>
+    <text x="0" y="48" text-anchor="middle" class="note">For TikTok, YouTube Shorts and Instagram Reels.</text>
   </g>
-  <rect class="played" x="{TX}" y="{TY + TH - 3}" width="{TW}" height="3" rx="1.5"/>
-  {"".join(hl)}
-  <g class="head"><rect x="{TX - 1}" y="{TY - 4}" width="2" height="{TH + 8}" rx="1" fill="#fff"/></g>
-  <text x="{TX}" y="{H - 18}" class="label">The best moments light up while you stream, each with a score.</text>
-
-  <!-- From each moment to its clip -->
-  {chr(10).join("  " + p for p in paths)}
-
-  <!-- The clips -->
-  {"".join(phones)}
 </svg>
 '''
 
 (HERE / "hero.svg").write_text(svg)
-print(f"hero.svg: {len(svg) / 1024:.1f} KB")
+print(f"hero.svg: {len(svg) / 1024:.0f} KB")

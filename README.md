@@ -289,4 +289,4 @@ Some good first tasks:
 
 ## License
 
-[MIT](LICENSE) © Editin
+[MIT](LICENSE) © Editin. The footage in the hero image is from [Pexels](docs/assets/HERO.md).
