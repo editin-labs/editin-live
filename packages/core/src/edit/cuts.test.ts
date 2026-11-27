@@ -85,6 +85,13 @@ describe("look", () => {
     expect(kara.style.fontSize).toBeGreaterThan(bold.style.fontSize);
   });
 
+  it("puts a box behind clean captions, and behind others only when asked", () => {
+    const size = { width: 1920, height: 1080 };
+    expect(captionStyleFor({ captions: { style: "clean" } }, size, "Inter").style.box).toEqual({ color: "#000000", opacity: 0.62 });
+    expect(captionStyleFor({}, size, "Inter").style.box).toBeUndefined();
+    expect(captionStyleFor({ captions: { box: true } }, size, "Inter").style.box).toBeDefined();
+  });
+
   it("zooms every other kept part, in edited time", () => {
     expect(zoomRanges([{ start: 0, end: 2 }, { start: 5, end: 8 }, { start: 9, end: 10 }, { start: 12, end: 15 }])).toEqual([{ start: 2, end: 5 }, { start: 6, end: 9 }]);
   });

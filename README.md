@@ -147,7 +147,7 @@ Pick a caption style:
 
 ```bash
 pnpm cli <link> --captions bold       # default: large, the spoken word in colour
-pnpm cli <link> --captions clean      # smaller subtitles, no colour
+pnpm cli <link> --captions clean      # smaller subtitles on a soft dark box
 pnpm cli <link> --captions karaoke    # big, 3 words at a time, the spoken word in colour
 pnpm cli <link> --captions none       # no burned captions (the SRT file is still written)
 ```
@@ -158,6 +158,8 @@ Change the colours, the font and the position:
 pnpm cli <link> --highlight-color "#FFA800" --caption-font ~/Fonts/Inter-Bold.ttf --caption-position middle
 ```
 
+Add `--caption-box` to put a soft dark box behind any style. It is the easiest to read on busy footage. The captions use Inter, which ships with editin-live (SIL Open Font License), so they look the same on every computer.
+
 Every other cut gets a small zoom, so the jump cuts look edited. Use `--no-zoom` to turn it off.
 
 ### A brand file for your channel
@@ -166,7 +168,7 @@ Put an `editin-live.json` file in the folder where you run editin-live. Each edi
 
 ```json
 {
-  "captions": { "style": "karaoke", "font": "fonts/Inter-Bold.ttf", "highlight": "#FFA800", "position": "bottom" },
+  "captions": { "style": "karaoke", "font": "fonts/MyBrand-Bold.ttf", "highlight": "#FFA800", "position": "bottom", "box": true },
   "watermark": { "image": "logo.png", "position": "top-right", "width": 8, "opacity": 0.85 },
   "intro": "intro.mp4",
   "outro": "outro.mp4",
@@ -262,6 +264,7 @@ pnpm cli <stream link|video link|file> [options]
   --caption-color <c>  The text colour
   --caption-font <f>   A .ttf font file
   --caption-position <p>  bottom (default), middle or top
+  --caption-box        A soft dark box behind the captions (on by default for clean)
   --no-zoom            No zoom on every other cut
   --watermark <image>  A logo in the top right corner
   --intro <video>      A video before the edit
@@ -355,4 +358,4 @@ Some good first tasks:
 
 ## License
 
-[MIT](LICENSE) © Editin. The footage in the hero image is from [Pexels](docs/assets/HERO.md).
+[MIT](LICENSE) © Editin. The footage in the hero image is from [Pexels](docs/assets/HERO.md). The Inter font in `packages/core/assets/fonts` is © The Inter Project Authors, under the [SIL Open Font License](packages/core/assets/fonts/Inter-LICENSE.txt).

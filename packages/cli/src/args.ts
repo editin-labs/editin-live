@@ -37,6 +37,7 @@ export type LookFlags = {
   color?: string;
   highlight?: string;
   position?: "bottom" | "middle" | "top";
+  box?: boolean;
   zoom?: boolean;
   watermark?: string;
   intro?: string;
@@ -70,6 +71,7 @@ Options
   --caption-color <c>  The text colour, for example #FFFFFF
   --highlight-color <c> The colour of the spoken word, for example #FFA800
   --caption-position <p> bottom (default), middle or top
+  --caption-box        A soft dark box behind the captions (on by default for clean)
   --no-zoom            No zoom on every other cut
   --watermark <image>  A logo in the top right corner
   --intro <video>      A video before the edit
@@ -127,6 +129,7 @@ export function parseCli(argv: string[]): Command {
         "caption-position": { type: "string" },
         brand: { type: "string" },
         "no-zoom": { type: "boolean" },
+        "caption-box": { type: "boolean" },
         watermark: { type: "string" },
         intro: { type: "string" },
         outro: { type: "string" },
@@ -197,6 +200,7 @@ export function parseCli(argv: string[]): Command {
     color: v["caption-color"],
     highlight: v["highlight-color"],
     position: v["caption-position"] as LookFlags["position"],
+    box: v["caption-box"] ? true : undefined,
     zoom: v["no-zoom"] ? false : undefined,
     watermark: v.watermark,
     intro: v.intro,

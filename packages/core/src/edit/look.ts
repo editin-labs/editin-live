@@ -23,6 +23,8 @@ export type Look = {
     position?: "bottom" | "middle" | "top";
     /** Text height as a percent of the video height. */
     size?: number;
+    /** A soft dark box behind the text. Default: on for clean, off for the others. */
+    box?: boolean;
   };
   /** A logo in a corner, for the whole video. */
   watermark?: { image: string; position?: Corner; opacity?: number; width?: number };
@@ -92,9 +94,9 @@ export function captionStyleFor(look: Look, size: { width: number; height: numbe
   const put = (pct: number) => (style.fontSize = Math.round(base * (c.size ?? pct) / 100));
   switch (preset) {
     case "clean":
-      put(4.2);
+      put(4);
       style.highlightColor = c.color ?? "#FFFFFF";
-      style.outline = Math.max(2, Math.round(style.fontSize * 0.08));
+      style.outline = 0;
       lines = { maxWords: 8, maxChars: 40, maxGap: 0.7, breakOnClause: true };
       break;
     case "karaoke":
@@ -108,10 +110,15 @@ export function captionStyleFor(look: Look, size: { width: number; height: numbe
       style.outline = Math.max(2, Math.round(style.fontSize * 0.12));
       lines = tall ? undefined : { maxWords: 7, maxChars: 34, maxGap: 0.7, breakOnClause: true };
   }
+  const box = c.box ?? preset === "clean";
+  if (box) {
+    style.box = { color: "#000000", opacity: 0.62 };
+    if (preset !== "clean") style.outline = Math.max(0, Math.round(style.fontSize * 0.04));
+  }
   if (c.color) style.textColor = c.color;
   if (c.highlight) style.highlightColor = c.highlight;
-  const pos = c.position ?? (preset === "karaoke" ? "middle" : "bottom");
-  style.centerY = Math.round(size.height * (pos === "top" ? 0.14 : pos === "middle" ? (tall ? 0.62 : 0.72) : tall ? 0.72 : 0.86));
+  const pos = c.position ?? "bottom";
+  style.centerY = Math.round(size.height * (pos === "top" ? 0.14 : pos === "middle" ? (tall ? 0.62 : 0.72) : tall ? 0.72 : preset === "karaoke" ? 0.82 : 0.86));
   return { style, lines };
 }
 

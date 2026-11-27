@@ -24,6 +24,8 @@ export type CaptionStyle = {
   /** The output size. */
   width: number;
   height: number;
+  /** A soft box behind the text, for easy reading on any background. */
+  box?: { color: string; opacity: number };
 };
 
 /** The default style for an output size. Large bold text in the lower third, clear of the app UI. */
@@ -239,7 +241,7 @@ export function buildAss(lines: CaptionLine[], opts: AssOptions): string {
     "",
     "[V4+ Styles]",
     "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
-    `Style: Caption,${s.fontName},${s.fontSize},${assColor(s.textColor)},${assColor(s.highlightColor)},${assColor(s.outlineColor)},${assColor("#000000", 0x80)},-1,0,0,0,100,100,0,0,1,${s.outline},0,2,${s.marginX},${s.marginX},${marginV},1`,
+    `Style: Caption,${s.fontName},${s.fontSize},${assColor(s.textColor)},${assColor(s.highlightColor)},${s.box ? assColor(s.box.color, Math.round((1 - s.box.opacity) * 255)) : assColor(s.outlineColor)},${assColor("#000000", 0x80)},-1,0,0,0,100,100,0,0,${s.box ? 3 : 1},${s.box ? Math.round(s.fontSize * 0.28) : s.outline},0,2,${s.marginX},${s.marginX},${marginV},1`,
     `Style: Mark,${s.fontName},${markSize},${assColor("#FFFFFF", 0x40)},${assColor("#FFFFFF")},${assColor("#000000", 0x80)},${assColor("#000000", 0x80)},-1,0,0,0,100,100,0,0,1,${Math.max(1, Math.round(markSize * 0.08))},0,9,${Math.round(s.width * 0.04)},${Math.round(s.width * 0.04)},${Math.round(s.height * 0.035)},1`,
     "",
     "[Events]",

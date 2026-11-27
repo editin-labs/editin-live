@@ -4,6 +4,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 type Pt = { x: number; y: number; on: boolean };
 
@@ -341,6 +342,8 @@ export function fontCandidates(): string[] {
   const home = homedir();
   const list = [
     process.env.EDITIN_FONT ?? "",
+    // Inter Bold ships with editin-live (SIL Open Font License), so captions look the same everywhere.
+    fileURLToPath(new URL("../../assets/fonts/Inter-Bold.ttf", import.meta.url)),
     join(home, "Library/Fonts/Inter-Bold.ttf"),
     join(home, "Library/Fonts/Inter_18pt-Bold.ttf"),
     "/Library/Fonts/Inter-Bold.ttf",

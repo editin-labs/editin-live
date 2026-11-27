@@ -317,7 +317,7 @@ async function editCommand(input: string, flags: ClipFlags, cut: { maxPause?: nu
   let look;
   try {
     look = mergeLooks(lf.brand ? loadLook(resolve(lf.brand)) : findLook(), {
-      captions: { style: lf.captions, font: lf.font && resolve(lf.font), color: lf.color, highlight: lf.highlight, position: lf.position },
+      captions: { style: lf.captions, font: lf.font && resolve(lf.font), color: lf.color, highlight: lf.highlight, position: lf.position, box: lf.box },
       zoom: lf.zoom,
       watermark: lf.watermark ? { image: resolve(lf.watermark) } : undefined,
       intro: lf.intro && resolve(lf.intro),

@@ -126,6 +126,36 @@ function compose(w: number, h: number, outline: Float32Array, outlineRgb: Rgb, o
   return px;
 }
 
+/** A rounded box mask (soft edge) around [x0, y0, x1, y1]. */
+function boxMask(w: number, h: number, x0: number, y0: number, x1: number, y1: number, r: number): Float32Array {
+  const m = new Float32Array(w * h);
+  const X0 = Math.max(0, Math.floor(x0)), X1 = Math.min(w, Math.ceil(x1)), Y0 = Math.max(0, Math.floor(y0)), Y1 = Math.min(h, Math.ceil(y1));
+  for (let y = Y0; y < Y1; y++) {
+    for (let x = X0; x < X1; x++) {
+      // The distance outside the rounded corner, for a soft edge of about 1 px.
+      const dx = Math.max(x0 + r - (x + 0.5), 0, x + 0.5 - (x1 - r));
+      const dy = Math.max(y0 + r - (y + 0.5), 0, y + 0.5 - (y1 - r));
+      const d = Math.hypot(dx, dy) - r;
+      m[y * w + x] = Math.max(0, Math.min(1, 0.5 - d));
+    }
+  }
+  return m;
+}
+
+/** Puts straight RGBA pixels over a box of one colour. */
+function overBox(px: Uint8Array, box: Float32Array, rgb: Rgb, alpha: number): Uint8Array {
+  for (let i = 0; i < box.length; i++) {
+    const ab = box[i]! * alpha;
+    if (ab <= 0) continue;
+    const as = px[i * 4 + 3]! / 255;
+    const A = as + ab * (1 - as);
+    const k = ab * (1 - as);
+    for (let c = 0; c < 3; c++) px[i * 4 + c] = Math.round((px[i * 4 + c]! * as + rgb[c]! * k) / A);
+    px[i * 4 + 3] = Math.round(A * 255);
+  }
+  return px;
+}
+
 export type RasterCaptions = {
   /** The ffconcat list of the caption PNGs, or null when there are no lines. */
   list: string | null;
@@ -148,7 +178,8 @@ export async function rasterCaptions(font: TrueTypeFont, lines: CaptionLine[], s
   await writeFile(blank, encodePng(w, h, new Uint8Array(w * h * 4)));
 
   // Draw each line once (masks and outline), then paint each state of it.
-  const perLine = new Map<CaptionLine, { masks: Float32Array[]; outline: Float32Array }>();
+  const perLine = new Map<CaptionLine, { masks: Float32Array[]; outline: Float32Array; box: Float32Array | null }>();
+  const boxRgb = style.box ? hexRgb(style.box.color) : null;
   const entries: Array<{ file: string; dur: number }> = [];
   let t = 0, n = 0;
   for (const f of frames) {
@@ -164,12 +195,20 @@ export async function rasterCaptions(font: TrueTypeFont, lines: CaptionLine[], s
       const union = new Float32Array(w * h);
       for (const m of masks) for (let i = 0; i < m.length; i++) if (m[i]! > union[i]!) union[i] = m[i]!;
       const ol = (style.outline * layout.size) / style.fontSize;
-      drawn = { masks, outline: dilate(union, w, h, ol, boundsOf(union, w, h)) };
+      const bounds = boundsOf(union, w, h);
+      let box: Float32Array | null = null;
+      if (style.box) {
+        const px = layout.size * 0.45, py = layout.size * 0.28;
+        box = boxMask(w, h, bounds[0] - px, bounds[1] - py, bounds[2] + px, bounds[3] + py, layout.size * 0.3);
+      }
+      drawn = { masks, outline: ol > 0 ? dilate(union, w, h, ol, bounds) : new Float32Array(w * h), box };
       perLine.set(f.line, drawn);
     }
     const fills = drawn.masks.map((mask, i) => ({ mask, rgb: i === f.active ? hiRgb : textRgb }));
     const file = join(dir, `cap${String(++n).padStart(4, "0")}.png`);
-    await writeFile(file, encodePng(w, h, compose(w, h, drawn.outline, olRgb, 1, fills)));
+    let px = compose(w, h, drawn.outline, olRgb, 1, fills);
+    if (drawn.box && boxRgb) px = overBox(px, drawn.box, boxRgb, style.box!.opacity);
+    await writeFile(file, encodePng(w, h, px));
     entries.push({ file, dur: f.end - f.start });
     t = f.end;
   }
