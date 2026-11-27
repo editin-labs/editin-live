@@ -8,9 +8,9 @@ import { run } from "../ingest/proc.js";
 import { ytdlpBaseArgs } from "../ingest/ytdlp.js";
 import { bin, probeMedia, RenderError, ffmpegError } from "../render/tools.js";
 import { pickEngine, slugify } from "../render/render.js";
-import { buildAss, defaultCaptionStyle, groupWords as captionLines, timeLines, type GroupOptions } from "../render/captions.js";
+import { buildAss, groupWords as captionLines, timeLines, type GroupOptions } from "../render/captions.js";
 import { rasterCaptions } from "../render/raster.js";
-import { loadCaptionFont } from "../render/font.js";
+import { captionFont, captionStyleFor, zoomRanges, type Look } from "./look.js";
 import type { Llm, Segment, Transcriber, Word } from "../types.js";
 import { cleanSegments, cutSummary, editedSegments, planCuts, toEdited, type CutOptions, type CutPlan } from "./cuts.js";
 
@@ -27,6 +27,8 @@ export type EditOptions = CutOptions & {
   silenceDb?: number;
   /** Burn captions into the video (default true). The SRT file is always written. */
   captions?: boolean;
+  /** The look: caption style, brand font and colours, watermark, intro and outro, zoom cuts. */
+  look?: Look;
   /** Seconds of audio in each transcription piece. Default 300. */
   chunkSeconds?: number;
   onStatus?: (message: string) => void;
@@ -168,18 +170,14 @@ function srtCues(segments: { start: number; end: number; text: string }[]): stri
 const WIDE_LINES: GroupOptions = { maxWords: 7, maxChars: 34, maxGap: 0.7, breakOnClause: true };
 
 /** The caption layer for the edited video: an ASS file, or PNG files with an ffconcat list. Null when there is no way to burn captions. */
-async function captionLayer(words: Word[], size: { width: number; height: number }, duration: number, dir: string): Promise<{ ass?: string; fontsDir?: string; list?: string; y?: number } | null> {
-  const engine = await pickEngine(undefined);
-  if (engine === "none" || !words.length) return null;
-  const font = loadCaptionFont();
-  const style = defaultCaptionStyle(size.width, size.height, font?.font.family ?? "Arial");
-  if (size.width > size.height) {
-    style.fontSize = Math.round(size.height * 0.05);
-    style.outline = Math.max(2, Math.round(style.fontSize * 0.12));
-    style.centerY = Math.round(size.height * 0.86);
-  }
-  const tall = size.height > size.width * 1.2;
-  const lines = timeLines(captionLines(words, tall ? undefined : WIDE_LINES), duration);
+async function captionLayer(words: Word[], size: { width: number; height: number }, duration: number, dir: string, look: Look): Promise<{ ass?: string; fontsDir?: string; list?: string; y?: number } | null> {
+  if (look.captions?.style === "none" || !words.length) return null;
+  const font = captionFont(look);
+  // A brand font draws with the raster engine, so it does not depend on the system fonts that libass sees.
+  const engine = look.captions?.font ? (font ? "raster" : "none") : await pickEngine(undefined);
+  if (engine === "none") return null;
+  const { style, lines: groups } = captionStyleFor(look, size, font?.font.family ?? "Arial");
+  const lines = timeLines(captionLines(words, groups), duration);
   if (engine === "ass") {
     const ass = join(dir, "captions.ass");
     await writeFile(ass, buildAss(lines, { style, watermark: null }));
@@ -193,23 +191,98 @@ async function captionLayer(words: Word[], size: { width: number; height: number
 /** A path in an ffmpeg filter: escape the characters that the filter parser uses. */
 const fpath = (p: string) => p.replace(/\\/g, "/").replace(/:/g, "\\:").replace(/'/g, "\\'");
 
-/** Renders the kept parts into one video, at the size and format of the source, with captions when given. */
-export async function renderCut(file: string, keep: { start: number; end: number }[], out: string, dir: string, signal?: AbortSignal, captions?: { words: Word[]; size: { width: number; height: number }; duration: number } | null): Promise<{ captions: boolean }> {
+export type CutMedia = { width: number; height: number; fps: number };
+
+/**
+ * Renders the kept parts into one video, at the size and format of the source, in one ffmpeg pass:
+ * the cuts, the zoom cuts, the captions, the watermark, then the intro and the outro.
+ */
+export async function renderCut(file: string, keep: { start: number; end: number }[], out: string, dir: string, signal?: AbortSignal, captions?: { words: Word[]; size: { width: number; height: number }; duration: number } | null, look: Look = {}, media?: CutMedia): Promise<{ captions: boolean; introSeconds: number }> {
   const expr = keep.map((r) => `between(t,${r.start.toFixed(3)},${r.end.toFixed(3)})`).join("+");
-  const layer = captions ? await captionLayer(captions.words, captions.size, captions.duration, dir) : null;
-  const inputs = ["-i", file];
-  let video = `[0:v]select='${expr}',setpts=N/FRAME_RATE/TB`;
-  if (layer?.ass) video += `,ass=${fpath(layer.ass)}${layer.fontsDir ? `:fontsdir=${fpath(layer.fontsDir)}` : ""}[v]`;
-  else if (layer?.list) {
+  const m = media ?? { ...(await probeMedia(file, signal)) };
+  const W = m.width & ~1, H = m.height & ~1, FPS = Math.min(60, Math.round(m.fps || 30));
+  const layer = captions ? await captionLayer(captions.words, captions.size, captions.duration, dir, look) : null;
+  const inputs: string[] = ["-i", file];
+  let n = 1;
+  const graph: string[] = [];
+  let v = "vs";
+  graph.push(`[0:v]select='${expr}',setpts=N/FRAME_RATE/TB[vs]`);
+
+  // Zoom cuts: every other kept part is a little closer.
+  if (look.zoom !== false) {
+    const amount = typeof look.zoom === "object" && look.zoom.amount ? look.zoom.amount : 1.08;
+    const zr = zoomRanges(keep);
+    if (zr.length) {
+      const z = zr.map((r) => `between(it,${r.start.toFixed(3)},${r.end.toFixed(3)})`).join("+");
+      graph.push(`[${v}]zoompan=z='if(${z},${amount},1)':d=1:x='(iw-iw/zoom)/2':y='(ih-ih/zoom)*0.4':s=${W}x${H}:fps=${FPS}[vz]`);
+      v = "vz";
+    }
+  }
+  // Captions.
+  if (layer?.ass) {
+    graph.push(`[${v}]ass=${fpath(layer.ass)}${layer.fontsDir ? `:fontsdir=${fpath(layer.fontsDir)}` : ""}[vc]`);
+    v = "vc";
+  } else if (layer?.list) {
     inputs.push("-f", "concat", "-safe", "0", "-i", layer.list);
-    video += `[vs];[1:v]format=rgba[cap];[vs][cap]overlay=0:${layer.y ?? 0}:eof_action=pass:format=auto[v]`;
-  } else video += "[v]";
-  const graph = `${video};[0:a]aselect='${expr}',asetpts=N/SR/TB[a]`;
+    graph.push(`[${n}:v]format=rgba[cap];[${v}][cap]overlay=0:${layer.y ?? 0}:eof_action=pass:format=auto[vc]`);
+    v = "vc";
+    n++;
+  }
+  // Watermark.
+  if (look.watermark?.image) {
+    if (!existsSync(look.watermark.image)) throw new RenderError(`The watermark image is not there: ${look.watermark.image}`, "input");
+    inputs.push("-loop", "1", "-i", look.watermark.image);
+    const w = Math.round((W * (look.watermark.width ?? 10)) / 100) & ~1;
+    const mx = Math.round(W * 0.03), my = Math.round(H * 0.04);
+    const pos = look.watermark.position ?? "top-right";
+    const x = pos.endsWith("right") ? `W-w-${mx}` : `${mx}`;
+    const y = pos.startsWith("bottom") ? `H-h-${my}` : `${my}`;
+    graph.push(`[${n}:v]scale=${w}:-1,format=rgba,colorchannelmixer=aa=${look.watermark.opacity ?? 0.85}[wm];[${v}][wm]overlay=${x}:${y}:shortest=1:format=auto[vw]`);
+    v = "vw";
+    n++;
+  }
+  graph.push(`[0:a]aselect='${expr}',asetpts=N/SR/TB[as]`);
+
+  // Intro and outro: scaled to the same size and frame rate, then joined.
+  let introSeconds = 0;
+  const extra = [look.intro, look.outro].filter((x): x is string => Boolean(x));
+  if (extra.length) {
+    const parts: string[] = [];
+    const norm = (label: string) => `scale=${W}:${H}:force_original_aspect_ratio=decrease,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=${FPS},format=yuv420p[${label}]`;
+    const aud = (label: string) => `aresample=48000,aformat=channel_layouts=stereo[${label}]`;
+    graph.push(`[${v}]${norm("vm")}`, `[as]${aud("am")}`);
+    const clip = async (path: string, key: string) => {
+      if (!existsSync(path)) throw new RenderError(`The ${key} video is not there: ${path}`, "input");
+      const info = await probeMedia(path, signal);
+      inputs.push("-i", path);
+      const vi = n++;
+      graph.push(`[${vi}:v]${norm(`v${key}`)}`);
+      if (info.hasAudio) graph.push(`[${vi}:a]${aud(`a${key}`)}`);
+      else {
+        inputs.push("-f", "lavfi", "-t", info.duration.toFixed(3), "-i", "anullsrc=r=48000:cl=stereo");
+        graph.push(`[${n++}:a]${aud(`a${key}`)}`);
+      }
+      return info.duration;
+    };
+    if (look.intro) {
+      introSeconds = await clip(look.intro, "intro");
+      parts.push("[vintro][aintro]");
+    }
+    parts.push("[vm][am]");
+    if (look.outro) {
+      await clip(look.outro, "outro");
+      parts.push("[voutro][aoutro]");
+    }
+    graph.push(`${parts.join("")}concat=n=${parts.length}:v=1:a=1[v][a]`);
+  } else {
+    graph.push(`[${v}]null[v]`, `[as]anull[a]`);
+  }
+
   const script = join(dir, "cut.filter");
-  await writeFile(script, graph);
-  const r = await run(bin.ffmpeg, ["-hide_banner", "-loglevel", "error", "-y", ...inputs, "-/filter_complex", script, "-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", out], { signal });
+  await writeFile(script, graph.join(";\n"));
+  const r = await run(bin.ffmpeg, ["-hide_banner", "-loglevel", "error", "-y", ...inputs, "-/filter_complex", script, "-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", "-r", String(FPS), "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", out], { signal });
   if (r.code !== 0) throw new RenderError(`Could not render the edit: ${ffmpegError(r.stderr)}`, "render");
-  return { captions: Boolean(layer) };
+  return { captions: Boolean(layer), introSeconds };
 }
 
 /** A talk to camera in (a link or a file), an edited video out. */
@@ -281,8 +354,18 @@ export async function finishEdit(input: string, file: string, title: string, raw
   const slug = slugify(title) || "edit";
   const mp4 = join(opts.outDir, `${slug}.mp4`);
   const words = edited.flatMap((x) => x.words);
-  const burned = await renderCut(file, plan.keep, mp4, work, opts.signal, opts.captions === false ? null : { words, size: { width: info.width, height: info.height }, duration: plan.editedDuration });
-  if (opts.captions !== false && !burned.captions) opts.onStatus?.("Captions are not burned in (no libass and no font found). The SRT file has them.");
+  const look = opts.look ?? {};
+  const burned = await renderCut(file, plan.keep, mp4, work, opts.signal, opts.captions === false ? null : { words, size: { width: info.width, height: info.height }, duration: plan.editedDuration }, look, info);
+  if (opts.captions !== false && look.captions?.style !== "none" && !burned.captions) opts.onStatus?.("Captions are not burned in (no libass and no font found). The SRT file has them.");
+  // An intro moves everything later: the SRT and the chapters follow it.
+  const shift = burned.introSeconds;
+  if (shift > 0) {
+    for (const seg of edited) {
+      seg.start += shift; seg.end += shift;
+      for (const w of seg.words) { w.start += shift; w.end += shift; }
+    }
+    chapters = chapters.length ? [{ start: 0, title: "Intro" }, ...chapters.map((c) => ({ ...c, start: Math.round(c.start + shift) }))] : chapters;
+  }
   timings.render = (now() - t0) / 1000;
 
   const srt = join(opts.outDir, `${slug}.srt`);

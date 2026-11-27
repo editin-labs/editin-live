@@ -19,7 +19,7 @@ export type ClipFlags = {
 
 export type Command =
   | { cmd: "clip"; url: string; flags: ClipFlags }
-  | { cmd: "edit"; input: string; flags: ClipFlags; cut: { maxPause?: number; fillers: boolean; retakes: boolean; chapters: boolean; duration?: number } }
+  | { cmd: "edit"; input: string; flags: ClipFlags; cut: { maxPause?: number; fillers: boolean; retakes: boolean; chapters: boolean; duration?: number }; look: LookFlags }
   | { cmd: "render"; workDir: string; targets: string[]; flags: ClipFlags }
   | { cmd: "mcp" }
   | { cmd: "doctor" }
@@ -28,6 +28,23 @@ export type Command =
   | { cmd: "version" };
 
 export class UsageError extends Error {}
+
+/** The look flags of an edit. The brand file is read later, so these win over it. */
+export type LookFlags = {
+  brand?: string;
+  captions?: "bold" | "clean" | "karaoke" | "none";
+  font?: string;
+  color?: string;
+  highlight?: string;
+  position?: "bottom" | "middle" | "top";
+  zoom?: boolean;
+  watermark?: string;
+  intro?: string;
+  outro?: string;
+};
+const PRESETS = ["bold", "clean", "karaoke", "none"] as const;
+const POSITIONS = ["bottom", "middle", "top"] as const;
+const HEX = /^#[0-9a-f]{6}$/i;
 
 export const TRANSCRIBERS = ["whisper", "groq", "openai", "deepgram"] as const;
 const ASPECTS = ["9:16", "1:1", "16:9"] as const;
@@ -48,7 +65,17 @@ Options
   --max-pause <s>      Make silences longer than this shorter (default 0.7)
   --no-fillers         Keep "um" and "uh"
   --no-retakes         Keep retakes (a sentence said again)
-  --no-captions        Do not burn captions into the video (the SRT file is still written)
+  --captions <style>   bold (default), clean, karaoke or none (the SRT file is always written)
+  --caption-font <f>   A .ttf font file for the captions
+  --caption-color <c>  The text colour, for example #FFFFFF
+  --highlight-color <c> The colour of the spoken word, for example #FFA800
+  --caption-position <p> bottom (default), middle or top
+  --no-zoom            No zoom on every other cut
+  --watermark <image>  A logo in the top right corner
+  --intro <video>      A video before the edit
+  --outro <video>      A video after the edit
+  --brand <file>       A brand file (default: editin-live.json in this folder, if there is one)
+  --no-captions        Same as --captions none
   --no-chapters        No chapters or title (no model call)
   --transcriber <t>    whisper (local, free), groq, openai or deepgram
   --llm <p:model>      For example openrouter:deepseek/deepseek-v4.1-flash or ollama:qwen3:4b
@@ -93,6 +120,16 @@ export function parseCli(argv: string[]): Command {
         "no-retakes": { type: "boolean" },
         "no-chapters": { type: "boolean" },
         duration: { type: "string" },
+        captions: { type: "string" },
+        "caption-font": { type: "string" },
+        "caption-color": { type: "string" },
+        "highlight-color": { type: "string" },
+        "caption-position": { type: "string" },
+        brand: { type: "string" },
+        "no-zoom": { type: "boolean" },
+        watermark: { type: "string" },
+        intro: { type: "string" },
+        outro: { type: "string" },
       },
     });
   } catch (e) {
@@ -150,7 +187,22 @@ export function parseCli(argv: string[]): Command {
   if (!input || more.length) throw new UsageError("Usage: editin-live <link or file> [options]");
   if (!/^https?:\/\//i.test(input) && !input.includes(".") && !input.includes("/")) throw new UsageError(`"${input}" is not a link, a file or a command. Run editin-live --help`);
   const maxPause = num("max-pause", v["max-pause"]);
-  return { cmd: "edit", input, flags, cut: { maxPause, fillers: !v["no-fillers"], retakes: !v["no-retakes"], chapters: !v["no-chapters"], duration: num("duration", v.duration, 10) } };
+  if (v.captions && !(PRESETS as readonly string[]).includes(v.captions)) throw new UsageError(`--captions must be one of ${PRESETS.join(", ")}`);
+  if (v["caption-position"] && !(POSITIONS as readonly string[]).includes(v["caption-position"])) throw new UsageError(`--caption-position must be one of ${POSITIONS.join(", ")}`);
+  for (const k of ["caption-color", "highlight-color"] as const) if (v[k] && !HEX.test(v[k]!)) throw new UsageError(`--${k} must be a colour like #FFA800`);
+  const look: LookFlags = {
+    brand: v.brand,
+    captions: v["no-captions"] ? "none" : (v.captions as LookFlags["captions"]),
+    font: v["caption-font"],
+    color: v["caption-color"],
+    highlight: v["highlight-color"],
+    position: v["caption-position"] as LookFlags["position"],
+    zoom: v["no-zoom"] ? false : undefined,
+    watermark: v.watermark,
+    intro: v.intro,
+    outro: v.outro,
+  };
+  return { cmd: "edit", input, flags, cut: { maxPause, fillers: !v["no-fillers"], retakes: !v["no-retakes"], chapters: !v["no-chapters"], duration: num("duration", v.duration, 10) }, look };
 }
 
 /** A short folder name from the link: the YouTube video id, or the host and path. */

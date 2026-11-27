@@ -23,6 +23,7 @@
 <p align="center">
   <a href="#quick-start"><strong>Quick start</strong></a> ·
   <a href="#how-do-i-edit-a-live-stream-while-it-runs">Edit a live stream</a> ·
+  <a href="#how-do-i-change-the-captions-and-the-look">Captions and look</a> ·
   <a href="#what-does-it-cut">What it cuts</a> ·
   <a href="#use-editin-live-from-claude-cursor-or-another-ai-agent-mcp">MCP for AI agents</a> ·
   <a href="#faq">FAQ</a>
@@ -36,7 +37,8 @@ editin-live is a free, open source **live stream editor**. You give it the link 
 
 - **No dead air.** It cuts the silent start, the long pauses and the setup talk ("can you hear me?").
 - **No "um"s, no retakes.** It cuts filler words, words said twice, and the first try when you say a sentence again.
-- **Captions.** It burns in word-by-word captions and also writes an SRT file.
+- **Captions in your style.** It burns in word-by-word captions (bold, clean or karaoke, in your colours and font) and also writes an SRT file.
+- **Your brand.** A brand file adds your watermark, intro and outro, and a small zoom on every other cut makes the jump cuts look edited.
 - **Chapters and a title.** It writes YouTube chapters and a title for the edited video.
 - **Same format.** Your 16:9 stream stays 16:9, at the same size. Nothing is cropped.
 
@@ -139,6 +141,43 @@ pnpm cli my-video.mp4 --no-fillers       # keep the "um"s
 pnpm cli my-video.mp4 --no-retakes       # keep every take
 ```
 
+## How do I change the captions and the look?
+
+Pick a caption style:
+
+```bash
+pnpm cli <link> --captions bold       # default: large, the spoken word in colour
+pnpm cli <link> --captions clean      # smaller subtitles, no colour
+pnpm cli <link> --captions karaoke    # big, 3 words at a time, the spoken word in colour
+pnpm cli <link> --captions none       # no burned captions (the SRT file is still written)
+```
+
+Change the colours, the font and the position:
+
+```bash
+pnpm cli <link> --highlight-color "#FFA800" --caption-font ~/Fonts/Inter-Bold.ttf --caption-position middle
+```
+
+Every other cut gets a small zoom, so the jump cuts look edited. Use `--no-zoom` to turn it off.
+
+### A brand file for your channel
+
+Put an `editin-live.json` file in the folder where you run editin-live. Each edit then uses your look:
+
+```json
+{
+  "captions": { "style": "karaoke", "font": "fonts/Inter-Bold.ttf", "highlight": "#FFA800", "position": "bottom" },
+  "watermark": { "image": "logo.png", "position": "top-right", "width": 8, "opacity": 0.85 },
+  "intro": "intro.mp4",
+  "outro": "outro.mp4",
+  "zoom": true
+}
+```
+
+File paths are relative to the brand file. Flags win over the brand file. The intro moves the captions and the chapters, so they stay in sync.
+
+Want more styles, B-roll and brand templates that you change in an editor? [Open the edit in Editin](https://editin.app/?utm_source=github&utm_medium=readme&utm_campaign=editin-live-captions).
+
 ## What does it cut?
 
 | Cut | How it finds it | AI? |
@@ -218,7 +257,16 @@ pnpm cli <stream link|video link|file> [options]
   --max-pause <s>      Make silences longer than this shorter (default 0.7)
   --no-fillers         Keep "um" and "uh"
   --no-retakes         Keep retakes (a sentence said again)
-  --no-captions        Do not burn captions into the video (the SRT file is still written)
+  --captions <style>   bold (default), clean, karaoke or none (the SRT file is always written)
+  --highlight-color <c>  The colour of the spoken word, for example #FFA800
+  --caption-color <c>  The text colour
+  --caption-font <f>   A .ttf font file
+  --caption-position <p>  bottom (default), middle or top
+  --no-zoom            No zoom on every other cut
+  --watermark <image>  A logo in the top right corner
+  --intro <video>      A video before the edit
+  --outro <video>      A video after the edit
+  --brand <file>       A brand file (default: editin-live.json in this folder)
   --no-chapters        No chapters or title (no model call)
   --transcriber <t>    whisper (local, free), groq, openai or deepgram
   --llm <p:model>      For example openrouter:deepseek/deepseek-v4.1-flash or ollama:qwen3:4b
@@ -303,7 +351,7 @@ Some good first tasks:
 - a live preview of the cuts while you stream
 - timeline export (FCPXML, Premiere XML, EDL)
 - soft cuts (short crossfades) and zoom cuts
-- more caption styles
+- more caption presets
 
 ## License
 

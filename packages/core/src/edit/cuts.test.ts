@@ -58,3 +58,28 @@ describe("planCuts", () => {
     expect(toEdited(keep, 5.5)).toBe(2.5);
   });
 });
+
+import { captionStyleFor, mergeLooks, zoomRanges } from "./look.js";
+
+describe("look", () => {
+  it("lets flags win over the brand file, but not with empty values", () => {
+    const l = mergeLooks({ captions: { style: "clean", color: "#111111" }, zoom: false }, { captions: { style: undefined, highlight: "#FFA800" } });
+    expect(l.captions).toEqual({ style: "clean", color: "#111111", highlight: "#FFA800" });
+    expect(l.zoom).toBe(false);
+  });
+
+  it("gives each preset its own size, colour and line length", () => {
+    const size = { width: 1920, height: 1080 };
+    const bold = captionStyleFor({}, size, "Arial");
+    const clean = captionStyleFor({ captions: { style: "clean" } }, size, "Arial");
+    const kara = captionStyleFor({ captions: { style: "karaoke" } }, size, "Arial");
+    expect(bold.style.fontSize).toBe(54);
+    expect(clean.style.highlightColor).toBe("#FFFFFF");
+    expect(kara.lines?.maxWords).toBe(3);
+    expect(kara.style.fontSize).toBeGreaterThan(bold.style.fontSize);
+  });
+
+  it("zooms every other kept part, in edited time", () => {
+    expect(zoomRanges([{ start: 0, end: 2 }, { start: 5, end: 8 }, { start: 9, end: 10 }, { start: 12, end: 15 }])).toEqual([{ start: 2, end: 5 }, { start: 6, end: 9 }]);
+  });
+});

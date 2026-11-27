@@ -2,3 +2,4 @@
 export { planCuts, toEdited, editedSegments, cutSummary, wordsOf, norm, type Range, type Cut, type CutReason, type CutOptions, type CutPlan } from "./cuts.js";
 export { edit, finishEdit, transcribeRange, detectSilences, renderCut, writeChapters, srtOf, sourceTime, fmt as formatTime, type Chapter, type EditOptions, type EditResult } from "./edit.js";
 export { liveEdit, type LiveEditOptions } from "./live.js";
+export { loadLook, findLook, mergeLooks, captionStyleFor, zoomRanges, BRAND_FILE, type Look, type CaptionPreset, type Corner } from "./look.js";

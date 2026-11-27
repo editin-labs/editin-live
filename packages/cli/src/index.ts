@@ -23,7 +23,7 @@ import {
   type RenderedClip,
   type Transcriber,
 } from "@editin/live-core";
-import { HELP, UsageError, parseCli, parseSelection, slugFor, type ClipFlags } from "./args.js";
+import { HELP, UsageError, parseCli, parseSelection, slugFor, type ClipFlags, type LookFlags } from "./args.js";
 import { doctor } from "./doctor.js";
 import { loadDotEnv } from "./env.js";
 import { EDITIN_LINE, describeSource, fmtTime, formatMoment, paint } from "./format.js";
@@ -312,8 +312,21 @@ function version(): string {
 }
 
 /** editin-live edit: a talk to camera in, an edited video out. */
-async function editCommand(input: string, flags: ClipFlags, cut: { maxPause?: number; fillers: boolean; retakes: boolean; chapters: boolean; duration?: number }): Promise<number> {
-  const { edit, liveEdit, formatTime } = await import("@editin/live-core");
+async function editCommand(input: string, flags: ClipFlags, cut: { maxPause?: number; fillers: boolean; retakes: boolean; chapters: boolean; duration?: number }, lf: LookFlags = {}): Promise<number> {
+  const { edit, liveEdit, formatTime, loadLook, findLook, mergeLooks } = await import("@editin/live-core");
+  let look;
+  try {
+    look = mergeLooks(lf.brand ? loadLook(resolve(lf.brand)) : findLook(), {
+      captions: { style: lf.captions, font: lf.font && resolve(lf.font), color: lf.color, highlight: lf.highlight, position: lf.position },
+      zoom: lf.zoom,
+      watermark: lf.watermark ? { image: resolve(lf.watermark) } : undefined,
+      intro: lf.intro && resolve(lf.intro),
+      outro: lf.outro && resolve(lf.outro),
+    });
+  } catch (e) {
+    err.write(`The brand file could not be read: ${e instanceof Error ? e.message : String(e)}\n`);
+    return 1;
+  }
   const { transcriber, llm } = engines(flags);
   const outDir = resolve(flags.out ?? join("editin-live-out", slugFor(input) + "-edit"));
   const started = performance.now();
@@ -333,7 +346,7 @@ async function editCommand(input: string, flags: ClipFlags, cut: { maxPause?: nu
   if (cut.duration) setTimeout(() => stop.abort(), cut.duration * 1000).unref();
   try {
     const common = {
-      outDir, transcriber, llm: cut.chapters ? llm : null, language: flags.language, captions: flags.captions,
+      outDir, transcriber, llm: cut.chapters ? llm : null, language: flags.language, captions: look.captions?.style !== "none", look,
       maxPause: cut.maxPause, fillers: cut.fillers, retakes: cut.retakes,
       onStatus: (m: string) => err.write(pe.dim(`[${secs()} s] ${m}\n`)),
     };
@@ -382,7 +395,7 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
     case "clip":
       return clipCommand(cmd.url, cmd.flags);
     case "edit":
-      return editCommand(cmd.input, cmd.flags, cmd.cut);
+      return editCommand(cmd.input, cmd.flags, cmd.cut, cmd.look);
   }
 }
 
