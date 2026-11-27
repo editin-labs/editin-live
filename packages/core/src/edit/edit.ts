@@ -381,7 +381,7 @@ export async function finishEdit(input: string, file: string, title: string, raw
     await writeFile(chaptersFile, chapters.map((c) => `${fmt(c.start)} ${c.title}`).join("\n") + "\n");
   }
   const planFile = join(opts.outDir, "edit.json");
-  await writeFile(planFile, JSON.stringify({ version: 1, input, title, sourceDuration: plan.sourceDuration, editedDuration: plan.editedDuration, summary: sum, chapters, keep: plan.keep, cuts: plan.cuts, mp4: basename(mp4), srt: basename(srt), width: info.width, height: info.height, introSeconds: shift, segments: edited.map((x) => ({ start: x.start, end: x.end, text: x.text, words: x.words })), chaptersInSource: chapters.map((c) => ({ ...c, sourceStart: sourceTime(plan.keep, c.start) })) }, null, 2));
+  await writeFile(planFile, JSON.stringify({ version: 1, input, title, sourceDuration: plan.sourceDuration, editedDuration: plan.editedDuration, summary: sum, chapters, keep: plan.keep, cuts: plan.cuts, mp4: basename(mp4), srt: basename(srt), captionsBurned: burned.captions, width: info.width, height: info.height, introSeconds: shift, segments: edited.map((x) => ({ start: x.start, end: x.end, text: x.text, words: x.words })), chaptersInSource: chapters.map((c) => ({ ...c, sourceStart: sourceTime(plan.keep, c.start) })) }, null, 2));
   return { title, mp4, srt, chapters, chaptersFile, planFile, plan, timings };
 }
 
