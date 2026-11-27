@@ -1,0 +1,10 @@
+{
+  "name": "editin-live",
+  "version": "0.1.0",
+  "description": "Paste a live stream or video link. Get short vertical clips with captions.",
+  "license": "MIT",
+  "type": "module",
+  "bin": { "editin-live": "./src/index.ts" },
+  "scripts": { "typecheck": "tsc --noEmit", "test": "vitest run" },
+  "dependencies": { "@editin/live-core": "workspace:*", "@editin/live-mcp": "workspace:*" }
+}
