@@ -1,4 +1,4 @@
-// The editin-live MCP server (stdio). AI agents use it to clip videos and live streams.
+// The editin-live MCP server (stdio). AI agents use it to turn a talk to camera (live or recorded) into an edited video.
 // Nothing here may write to stdout: stdout carries the MCP messages. Logs go to stderr.
 
 import { realpathSync } from "node:fs";
@@ -9,6 +9,10 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { JobManager, type JobState } from "./jobs.js";
+import { edit, pickLlm, pickTranscriber, type EditResult } from "@editin/live-core";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { randomUUID } from "node:crypto";
 
 export { JobManager, jobsRoot, type JobState, type StartOptions } from "./jobs.js";
 
@@ -57,6 +61,69 @@ function renderOpts(o: { aspect?: "9:16" | "1:1" | "16:9"; captions?: boolean; h
 
 export function createMcpServer(jobs = new JobManager()): McpServer {
   const server = new McpServer({ name: "editin-live", version: VERSION });
+
+  // Edits run in the server process. An agent waits a short time, then asks again with get_edit.
+  const edits = new Map<string, { status: "running" | "done" | "failed"; input: string; log: string[]; result?: EditResult; error?: string; done: Promise<void> }>();
+  const editView = (id: string) => {
+    const e = edits.get(id)!;
+    if (e.status !== "done" || !e.result) return { edit_id: id, status: e.status, progress: e.log.slice(-3), error: e.error ?? null };
+    const r = e.result;
+    return {
+      edit_id: id, status: "done", title: r.title,
+      raw_seconds: Math.round(r.plan.sourceDuration), edited_seconds: Math.round(r.plan.editedDuration), cuts: r.plan.cuts.length,
+      mp4: r.mp4, srt: r.srt, chapters_file: r.chaptersFile, plan_file: r.planFile,
+      chapters: r.chapters.map((c) => ({ start: c.start, title: c.title })),
+    };
+  };
+
+  server.registerTool(
+    "edit_video",
+    {
+      title: "Edit a talk to camera",
+      description:
+        "Turns raw footage of a person who talks to a camera (a live stream recording, a vlog, a webinar, a podcast; a link that yt-dlp reads or a local file) into an edited video. " +
+        "It cuts dead air, long pauses, filler words (um, uh), repeated words, retakes and setup talk, burns in word captions, and writes a title and YouTube chapters. " +
+        "The output keeps the size and format of the source. Free and local: it runs on this machine. " +
+        "It waits up to wait_seconds and returns the files (MP4, SRT, chapters). If the edit is not done by then, it returns an edit_id: call get_edit with it later.",
+      inputSchema: {
+        input: z.string().min(3).describe("A video link (YouTube, Twitch VOD and others) or the path of a local video file."),
+        max_pause: z.number().min(0.2).max(5).optional().describe("Silences longer than this (seconds) are made shorter. Default 0.7."),
+        captions: z.boolean().optional().describe("Burn captions into the video. Default true. The SRT file is always written."),
+        chapters: z.boolean().optional().describe("Write a title and chapters (one model call). Default true."),
+        language: z.string().optional().describe("The spoken language, for example en."),
+        wait_seconds: z.number().min(0).max(600).optional().describe("How long to wait for the result. Default 50."),
+      },
+    },
+    async ({ input, max_pause, captions, chapters, language, wait_seconds }) => {
+      try {
+        const id = randomUUID().slice(0, 8);
+        const outDir = join(process.env.EDITIN_LIVE_HOME ?? join(homedir(), ".editin-live"), "edits", id);
+        const entry = { status: "running" as "running" | "done" | "failed", input, log: [] as string[], result: undefined as EditResult | undefined, error: undefined as string | undefined, done: Promise.resolve() };
+        entry.done = edit(input, { outDir, transcriber: pickTranscriber(process.env), llm: chapters === false ? null : pickLlm(process.env), maxPause: max_pause, captions, language, onStatus: (m) => entry.log.push(m) })
+          .then((r) => { entry.result = r; entry.status = "done"; })
+          .catch((e: unknown) => { entry.error = e instanceof Error ? e.message : String(e); entry.status = "failed"; });
+        edits.set(id, entry);
+        const wait = (wait_seconds ?? 50) * 1000;
+        await Promise.race([entry.done, new Promise((r) => setTimeout(r, wait))]);
+        return ok(editView(id));
+      } catch (e) {
+        return fail(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    "get_edit",
+    {
+      title: "Get an edit",
+      description: "The status of an edit that edit_video started, and its files when it is done.",
+      inputSchema: { edit_id: z.string().min(1) },
+    },
+    async ({ edit_id }) => (edits.has(edit_id) ? ok(editView(edit_id)) : fail(new Error(`There is no edit ${edit_id} in this server session.`))),
+  );
+
+  // The older moment tools stay in the code, but only show when EDITIN_LIVE_MOMENTS=1.
+  if (process.env.EDITIN_LIVE_MOMENTS !== "1") return server;
 
   server.registerTool(
     "clip_video",

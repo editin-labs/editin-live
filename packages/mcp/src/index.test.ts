@@ -1,4 +1,5 @@
 import { mkdtemp, rm } from "node:fs/promises";
+process.env.EDITIN_LIVE_MOMENTS = "1"; // these tests cover the moment tools, which only show with this flag
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -62,10 +63,10 @@ async function connect(deps: PipelineDeps) {
 }
 
 describe("mcp server", () => {
-  it("lists the six tools", async () => {
+  it("lists the edit tools and the six moment tools", async () => {
     const { client } = await connect(fakeDeps(vod));
     const { tools } = await client.listTools();
-    expect(tools.map((t) => t.name).sort()).toEqual(["clip_video", "list_jobs", "list_moments", "render_clip", "start_stream_watch", "stop_stream_watch"]);
+    expect(tools.map((t) => t.name).sort()).toEqual(["clip_video", "edit_video", "get_edit", "list_jobs", "list_moments", "render_clip", "start_stream_watch", "stop_stream_watch"]);
   });
 
   it("clips a video, renders a moment and lists jobs", async () => {

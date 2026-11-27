@@ -23,6 +23,8 @@ export type EditOptions = CutOptions & {
   /** For chapters and the title. Without it, the edit has no chapters. */
   llm?: Llm | null;
   language?: string;
+  /** The level (dB) under which audio counts as silence. Default -35. */
+  silenceDb?: number;
   /** Burn captions into the video (default true). The SRT file is always written. */
   captions?: boolean;
   /** Seconds of audio in each transcription piece. Default 300. */
@@ -76,6 +78,26 @@ async function transcribe(file: string, duration: number, opts: EditOptions, dir
     all.push(...segs);
   }
   return all;
+}
+
+/**
+ * The real silences of the audio, from ffmpeg silencedetect. `noise` is the level (dB) under which
+ * the sound counts as silence. Music under the voice keeps the level up, so fewer pauses are cut: the safe side.
+ */
+export async function detectSilences(file: string, minSeconds: number, noise = -35, signal?: AbortSignal): Promise<{ start: number; end: number }[]> {
+  const r = await run(bin.ffmpeg, ["-hide_banner", "-nostats", "-i", file, "-vn", "-af", `silencedetect=noise=${noise}dB:d=${minSeconds}`, "-f", "null", "-"], { signal });
+  const out: { start: number; end: number }[] = [];
+  let start: number | null = null;
+  for (const line of r.stderr.split("\n")) {
+    const a = /silence_start: (-?[\d.]+)/.exec(line);
+    if (a) start = Math.max(0, Number(a[1]));
+    const b = /silence_end: ([\d.]+)/.exec(line);
+    if (b && start !== null) {
+      out.push({ start, end: Number(b[1]) });
+      start = null;
+    }
+  }
+  return out;
 }
 
 /** "m:ss" or "h:mm:ss". */
@@ -197,7 +219,8 @@ export async function edit(input: string, opts: EditOptions): Promise<EditResult
 
   // 3. The cuts (no AI).
   t0 = now();
-  const plan = planCuts(segments, info.duration, opts);
+  const silences = await detectSilences(file, opts.maxPause ?? 0.7, opts.silenceDb ?? -35, opts.signal);
+  const plan = planCuts(segments, info.duration, { ...opts, silences });
   const edited = editedSegments(segments, plan.keep);
   timings.plan = (now() - t0) / 1000;
   const sum = cutSummary(plan);

@@ -23,6 +23,15 @@ export type CutOptions = {
   /** Time kept before the first word and after the last word (seconds). Default 0.25 and 0.6. */
   headPad?: number;
   tailPad?: number;
+  /**
+   * The real silences of the audio (from ffmpeg silencedetect). When given, pauses are cut only
+   * inside them, so a cut never takes speech that the transcript timed wrong.
+   */
+  silences?: Range[];
+  /** Time kept around each word that stays (seconds). Word times are not exact. Default 0.12. */
+  guard?: number;
+  /** A cut shorter than this (seconds) is not made: it only makes the sound choppy. Default 0.25. */
+  minCut?: number;
 };
 
 export type CutPlan = {
@@ -144,23 +153,41 @@ export function planCuts(segments: Segment[], sourceDuration: number, opts: CutO
     }
   }
 
-  // 5. Long silences between the words that stay: keep a short pause, cut the rest.
+  // 5. Long silences: keep a short pause, cut the rest.
+  const guard = opts.guard ?? 0.12;
   const kept = spoken.filter((w) => !removedWords.has(w));
   const covered = merge(cuts.filter((c) => c.reason === "retake"));
   const inCut = (t: number) => covered.some((r) => t >= r.start && t < r.end);
-  for (let i = 1; i < kept.length; i++) {
-    const a = kept[i - 1]!;
-    const b = kept[i]!;
-    const gap = b.start - a.end;
-    if (gap > maxPause && !inCut(a.end)) {
-      const half = keepPause / 2;
-      cuts.push({ start: a.end + half, end: b.start - half, reason: "pause" });
+  const half = keepPause / 2;
+  if (opts.silences) {
+    for (const z of opts.silences) {
+      if (z.end - z.start > maxPause && !inCut(z.start)) cuts.push({ start: z.start + half, end: z.end - half, reason: "pause" });
+    }
+  } else {
+    for (let i = 1; i < kept.length; i++) {
+      const a = kept[i - 1]!;
+      const b = kept[i]!;
+      if (b.start - a.end > maxPause && !inCut(a.end)) cuts.push({ start: a.end + half, end: b.start - half, reason: "pause" });
     }
   }
 
+  // 6. Protect the words that stay: no pause, filler or repeat cut may touch a kept word or its guard.
+  const protectedZones = merge(kept.map((w) => ({ start: w.start - guard, end: w.end + guard })));
+  const soft = new Set<CutReason>(["pause", "filler", "repeat"]);
+  const minCut = opts.minCut ?? 0.25;
+  const safe: Cut[] = [];
+  for (const c of cuts) {
+    if (!soft.has(c.reason)) { safe.push(c); continue; }
+    for (const piece of subtract(c, protectedZones)) {
+      if (piece.end - piece.start >= minCut) safe.push({ ...c, start: piece.start, end: piece.end });
+    }
+  }
+  cuts.length = 0;
+  cuts.push(...safe);
+
   // The plan: merge, drop tiny keeps, round.
   let keep = subtract({ start: 0, end: sourceDuration }, cuts);
-  keep = keep.filter((r) => r.end - r.start >= 0.12).map((r) => ({ start: round(r.start), end: round(r.end) }));
+  keep = keep.filter((r) => r.end - r.start >= 0.05).map((r) => ({ start: round(r.start), end: round(r.end) }));
   const editedDuration = round(keep.reduce((n, r) => n + (r.end - r.start), 0));
   cuts.sort((a, b) => a.start - b.start);
   return { keep, cuts: cuts.map((c) => ({ ...c, start: round(c.start), end: round(c.end) })), sourceDuration, editedDuration };

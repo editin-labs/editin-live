@@ -32,6 +32,18 @@ describe("planCuts", () => {
     expect(p.keep[0]!.start).toBeCloseTo(4.75);
   });
 
+  it("cuts pauses only inside real silence and never touches a kept word", () => {
+    const segs = [seg([[1, 1.5, "First"], [1.6, 2, "part."]]), seg([[5, 5.5, "Second"], [5.6, 6, "part."]])];
+    // The audio says the silence is 2.3 to 4.6; the word times leave more room, but the cut follows the audio.
+    const p = planCuts(segs, 7, { silences: [{ start: 2.3, end: 4.6 }] });
+    const pause = p.cuts.find((c) => c.reason === "pause")!;
+    expect(pause.start).toBeCloseTo(2.45);
+    expect(pause.end).toBeCloseTo(4.45);
+    // A silence that the transcript says has a word in it: the word and its guard stay.
+    const q = planCuts(segs, 7, { silences: [{ start: 0.2, end: 1.9 }] });
+    expect(q.cuts.filter((c) => c.reason === "pause").every((c) => c.end <= 1 - 0.12 + 1e-6)).toBe(true);
+  });
+
   it("maps source times to edited times", () => {
     const keep = [{ start: 1, end: 3 }, { start: 5, end: 6 }];
     expect(toEdited(keep, 2)).toBe(1);
