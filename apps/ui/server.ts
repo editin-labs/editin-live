@@ -55,6 +55,8 @@ export type UiServerOptions = {
   staticDir?: string;
   /** The token that /api and /files need. Default: EDITIN_LIVE_TOKEN, else a new random token. */
   token?: string;
+  /** At most this many jobs run at the same time. Default 2, the same as the MCP server. */
+  maxJobs?: number;
 };
 
 /** `url` opens the page with the token in it. */
@@ -177,23 +179,30 @@ export async function startUiServer(options: UiServerOptions = {}): Promise<UiSe
       return sendJson(res, 503, { error: messageOf(error) });
     }
 
+    // Each job uses the CPU, the network and the disk for a long time: allow only a few at once.
+    // No await comes between the count and jobs.set, so two requests cannot both pass.
+    const maxJobs = options.maxJobs ?? 2;
+    const running = [...jobs.values()].filter(j => j.state === "running").length;
+    if (running >= maxJobs) {
+      return sendJson(res, 429, { error: `${running} jobs run now, and the limit is ${maxJobs}. Stop one, or wait for one to end.` });
+    }
     const id = randomUUID().slice(0, 8);
     const workDir = join(workRoot, id);
-    await mkdir(workDir, { recursive: true });
     const job: UiJob = {
       id, url: link, workDir, events: [], state: "running", source: null, segments: [],
       moments: new Map(), files: new Map(), renders: new Map(), clients: new Set(), abort: new AbortController(),
     };
     jobs.set(id, job);
+    await mkdir(workDir, { recursive: true });
     sendJson(res, 201, { id });
 
     const watchOpts: WatchOptions = {
       workDir,
       transcriber: deps.transcriber,
       llm: deps.llm,
-      rewind: num(opts.rewind),
-      window: num(opts.window),
-      maxMoments: num(opts.maxMoments),
+      rewind: clamp(opts.rewind, 1, 6 * 3600),
+      window: clamp(opts.window, 10, 600),
+      maxMoments: clamp(opts.maxMoments, 1, 50),
       language: typeof opts.language === "string" ? opts.language : undefined,
       signal: job.abort.signal,
     };
@@ -281,6 +290,7 @@ export async function startUiServer(options: UiServerOptions = {}): Promise<UiSe
     if (!moment) return sendJson(res, 404, { error: "This moment does not exist." });
     if (!job.source) return sendJson(res, 409, { error: "The source is not known yet." });
     const opts = (body?.options ?? {}) as ClipOptions;
+    if (opts.aspect !== undefined && !ASPECTS.includes(opts.aspect)) return sendJson(res, 400, { error: `The aspect must be one of ${ASPECTS.join(", ")}.` });
 
     // Two clicks on the same moment share one render.
     let pending = job.renders.get(moment.id);
@@ -290,8 +300,8 @@ export async function startUiServer(options: UiServerOptions = {}): Promise<UiSe
         engine.renderMoment(source, moment, job.segments, {
           outDir: join(job.workDir, "clips"),
           aspect: opts.aspect ?? "9:16",
-          captions: opts.captions ?? true,
-          height: num(opts.height),
+          captions: typeof opts.captions === "boolean" ? opts.captions : true,
+          height: clamp(opts.height, 360, 1920),
           watermark: false,
         }),
       );
@@ -419,9 +429,13 @@ export function hasToken(req: IncomingMessage, url: URL, token: string): boolean
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-function num(value: unknown): number | undefined {
-  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : undefined;
+/** A number from the page, kept in [min, max]. Undefined when it is not a positive number. */
+export function clamp(value: unknown, min: number, max: number): number | undefined {
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return undefined;
+  return Math.min(max, Math.max(min, value));
 }
+
+const ASPECTS: readonly string[] = ["9:16", "1:1", "16:9"];
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
