@@ -3,7 +3,7 @@
 
 import { mkdir, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
-import { basename, dirname, extname, join, resolve } from "node:path";
+import { basename, dirname, extname, join, resolve, sep } from "node:path";
 import { run } from "../ingest/proc.js";
 import { ytdlpBaseArgs } from "../ingest/ytdlp.js";
 import { checkUrl } from "../ingest/safe-url.js";
@@ -57,12 +57,36 @@ function asFile(input: string): string | null {
   return resolve(p);
 }
 
+/**
+ * Reads the title and the file path that yt-dlp prints. Each value is on its own line, as JSON, so a
+ * title with a tab or a new line cannot change the path. The path must be in `dir`.
+ */
+export function parseDownloadOutput(stdout: string, dir: string): { path: string | null; title: string | null } {
+  let path: string | null = null;
+  let title: string | null = null;
+  for (const line of stdout.split("\n")) {
+    const m = /^([TF]) (".*")$/.exec(line.trim());
+    if (!m) continue;
+    let value: unknown;
+    try {
+      value = JSON.parse(m[2]!);
+    } catch {
+      continue;
+    }
+    if (typeof value !== "string") continue;
+    if (m[1] === "T") title = value;
+    else path = value;
+  }
+  const root = resolve(dir);
+  if (path !== null && !resolve(path).startsWith(root + sep)) path = null;
+  return { path: path && resolve(path), title };
+}
+
 /** Downloads the video of a link (up to 1080p) into the folder. Returns the file and the title. */
 async function download(url: string, dir: string, signal?: AbortSignal): Promise<{ path: string; title: string }> {
   const out = join(dir, "source.%(ext)s");
-  const r = await run(bin.ytdlp, [...ytdlpBaseArgs(), "-f", "bv*[height<=1080][ext=mp4]+ba[ext=m4a]/b[height<=1080][ext=mp4]/bv*[height<=1080]+ba/b", "--merge-output-format", "mp4", "--no-part", "--print", "after_move:%(title)s\t%(filepath)s", "-o", out, url], { signal });
-  const line = r.stdout.trim().split("\n").pop() ?? "";
-  const [title, path] = line.split("\t");
+  const r = await run(bin.ytdlp, [...ytdlpBaseArgs(), "-f", "bv*[height<=1080][ext=mp4]+ba[ext=m4a]/b[height<=1080][ext=mp4]/bv*[height<=1080]+ba/b", "--merge-output-format", "mp4", "--no-part", "--print", "after_move:T %(title)j", "--print", "after_move:F %(filepath)j", "-o", out, url], { signal });
+  const { path, title } = parseDownloadOutput(r.stdout, dir);
   if (r.code !== 0 || !path || !existsSync(path)) throw new RenderError(`Could not download the video: ${r.stderr.trim().split("\n").pop() ?? "unknown error"}`, "download");
   return { path, title: title || "video" };
 }
