@@ -1,0 +1,96 @@
+.card {
+  --pad: var(--space-6);
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--pad);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-surface);
+  background: var(--surface);
+}
+.card > * { min-width: 0; }
+
+.meta { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
+.time { color: var(--text-secondary); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+.sep { margin-inline: var(--space-2); color: var(--text-muted); }
+
+.title { font-size: var(--text-lg); font-weight: 500; line-height: 1.3; overflow-wrap: anywhere; }
+.hook { color: var(--text-secondary); font-size: var(--text-base); max-width: 65ch; overflow-wrap: anywhere; }
+
+.text { margin-top: var(--space-1); }
+.said { display: grid; gap: var(--space-2); max-width: 65ch; }
+.why { color: var(--text-muted); }
+
+/* Concentric: the card radius minus its padding, kept above 8px. */
+.preview { overflow: hidden; border-radius: max(8px, calc(var(--radius-surface) - var(--pad))); background: var(--surface-muted); aspect-ratio: 16 / 9; }
+.preview iframe { display: block; width: 100%; height: 100%; border: 0; }
+
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); padding-top: var(--space-1); }
+.pending { color: var(--text-secondary); font-size: var(--text-sm); }
+
+.textLink {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: var(--control-height-md);
+  padding-inline: var(--space-2);
+  border-radius: var(--radius-control);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  text-decoration: none;
+  transition: color var(--duration-fast) var(--ease-standard);
+}
+@media (hover: hover) and (pointer: fine) { .textLink:hover { color: var(--foreground); } }
+
+/* The clip: a 9:16 player beside its downloads; they stack on narrow cards. */
+.clip { display: grid; grid-template-columns: minmax(0, 220px) minmax(0, 1fr); gap: var(--space-6); align-items: end; padding-top: var(--space-2); }
+.video {
+  display: block;
+  width: 100%;
+  aspect-ratio: 9 / 16;
+  border-radius: max(8px, calc(var(--radius-surface) - var(--pad)));
+  background: var(--surface-muted);
+  object-fit: cover;
+}
+.clipSide { display: grid; gap: var(--space-2); align-content: end; min-width: 0; }
+.ready { font-size: var(--text-base); font-weight: 500; }
+.clipMeta { color: var(--text-secondary); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+.downloads { display: flex; flex-wrap: wrap; gap: var(--space-2); padding-block: var(--space-2) var(--space-1); }
+
+/* Links that look like Arc buttons: a download goes somewhere, so it is a link. */
+.linkButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: var(--control-height-md);
+  padding: 0 var(--space-4);
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+  -webkit-tap-highlight-color: transparent;
+  transition: background var(--duration-fast) var(--ease-standard), opacity var(--duration-fast) var(--ease-standard), transform var(--duration-spring) var(--ease-spring);
+}
+.linkButton:active { transform: scale(.97); }
+.primary { color: var(--background); background: var(--foreground); border-color: var(--foreground); }
+.secondary { color: var(--foreground); background: var(--surface); border-color: var(--border); }
+@media (hover: hover) and (pointer: fine) {
+  .primary:hover { opacity: .91; }
+  .secondary:hover { background: var(--surface-muted); }
+}
+
+.upsell { justify-self: start; color: var(--text-muted); font-size: var(--text-xs); text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 3px; }
+@media (hover: hover) and (pointer: fine) { .upsell:hover { color: var(--text-secondary); } }
+
+@media (max-width: 560px) {
+  .card { --pad: var(--space-4); border-radius: var(--radius-panel); }
+  .preview, .video { border-radius: max(8px, calc(var(--radius-panel) - var(--pad))); }
+  .clip { grid-template-columns: 1fr; }
+  .video { width: min(100%, 280px); }
+}
+
+@media (prefers-reduced-motion: reduce) { .linkButton, .textLink { transition: none; } .linkButton:active { transform: none; } }

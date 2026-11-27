@@ -12,6 +12,8 @@ export type Source = {
   duration: number | null;
   /** The site that yt-dlp reports, for example "youtube" or "twitch". */
   site: string | null;
+  /** Live only: the wall clock time (ISO) of offset 0, the first audio the job read. Render needs it to cut a live clip. */
+  zeroAt?: string | null;
 };
 
 /** One word with its times, in seconds from the start of the source. */

@@ -1,0 +1,35 @@
+{
+  "task": "transcribe",
+  "language": "English",
+  "duration": 11.0,
+  "text": " And so my fellow Americans, ask not what your country can do for you. Ask what you can do for your country.",
+  "segments": [
+    { "id": 0, "seek": 0, "start": 0.0, "end": 5.2, "text": " And so my fellow Americans, ask not what your country can do for you.", "tokens": [], "temperature": 0, "avg_logprob": -0.2, "compression_ratio": 1.1, "no_speech_prob": 0.01 },
+    { "id": 1, "seek": 0, "start": 5.2, "end": 11.0, "text": " Ask what you can do for your country.", "tokens": [], "temperature": 0, "avg_logprob": -0.2, "compression_ratio": 1.1, "no_speech_prob": 0.01 }
+  ],
+  "words": [
+    { "word": "And", "start": 0.32, "end": 0.4 },
+    { "word": "so", "start": 0.4, "end": 0.56 },
+    { "word": "my", "start": 0.7, "end": 0.86 },
+    { "word": "fellow", "start": 0.86, "end": 1.6 },
+    { "word": "Americans", "start": 1.6, "end": 2.1 },
+    { "word": "ask", "start": 3.3, "end": 4.1 },
+    { "word": "not", "start": 4.1, "end": 4.3 },
+    { "word": "what", "start": 4.5, "end": 4.6 },
+    { "word": "your", "start": 4.6, "end": 4.7 },
+    { "word": "country", "start": 4.7, "end": 4.9 },
+    { "word": "can", "start": 4.9, "end": 5.0 },
+    { "word": "do", "start": 5.0, "end": 5.05 },
+    { "word": "for", "start": 5.05, "end": 5.1 },
+    { "word": "you", "start": 5.1, "end": 5.18 },
+    { "word": "Ask", "start": 5.9, "end": 6.3 },
+    { "word": "what", "start": 6.3, "end": 6.6 },
+    { "word": "you", "start": 6.6, "end": 6.8 },
+    { "word": "can", "start": 6.8, "end": 7.1 },
+    { "word": "do", "start": 7.1, "end": 7.4 },
+    { "word": "for", "start": 7.4, "end": 7.7 },
+    { "word": "your", "start": 7.7, "end": 8.0 },
+    { "word": "country", "start": 8.0, "end": 8.9 }
+  ],
+  "x_groq": { "id": "req_test" }
+}

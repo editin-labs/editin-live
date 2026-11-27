@@ -1,0 +1,31 @@
+.shell { display: flex; flex-direction: column; min-height: 100dvh; }
+
+.top { display: flex; align-items: center; height: 56px; padding-inline: clamp(16px, 4vw, 32px); }
+.wordmark { font-size: var(--text-sm); font-weight: 500; color: var(--foreground); }
+
+/* One page container. A 720px reading column, 16px gutters on phones. */
+.page {
+  flex: 1;
+  display: grid;
+  align-content: start;
+  gap: var(--space-8);
+  width: 100%;
+  max-width: 720px;
+  margin-inline: auto;
+  padding: clamp(32px, 12vh, 112px) clamp(16px, 4vw, 32px) var(--space-24);
+}
+.page > * { min-width: 0; }
+
+.hero { display: grid; }
+
+.block { display: grid; gap: var(--space-4); }
+.retry { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+
+.moments { display: grid; gap: var(--space-4); margin: 0; padding: 0; list-style: none; }
+
+.footer { padding: var(--space-8) clamp(16px, 4vw, 32px); color: var(--text-muted); font-size: var(--text-xs); text-align: center; }
+.footer a { color: var(--text-secondary); text-underline-offset: 3px; }
+
+/* The shape of a moment card, while the first one is on its way. */
+.placeholder { padding: var(--space-6); border: 1px solid var(--border); border-radius: var(--radius-surface); }
+@media (max-width: 560px) { .placeholder { padding: var(--space-4); border-radius: var(--radius-panel); } }

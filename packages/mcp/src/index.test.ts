@@ -1,0 +1,104 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import type { AudioChunk, Moment, PipelineDeps, Source } from "@editin/live-core";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createMcpServer } from "./index.js";
+import { JobManager } from "./jobs.js";
+
+const vod: Source = { url: "https://x.test/v", title: "Talk", kind: "vod", duration: 300, site: "test" };
+
+function moment(start: number): Moment {
+  return { id: `m${start}`, start, end: start + 30, title: `Moment ${start}`, hook: "hook", why: "why", text: "text", score: 90 };
+}
+
+function fakeDeps(source: Source, delayMs = 1): PipelineDeps {
+  return {
+    probe: async () => source,
+    async *chunks(_s, { signal }): AsyncIterable<AudioChunk> {
+      for (let i = 0; source.kind === "live" || i < 3; i++) {
+        await new Promise((r) => setTimeout(r, delayMs));
+        if (signal.aborted) return;
+        yield { path: `/tmp/${i}.wav`, offset: i * 60, duration: 60 };
+      }
+    },
+    createMomentStream: () => ({
+      push: async (segs) => [moment(segs[0]!.start)],
+      flush: async () => [],
+    }),
+    renderMoment: async (_s, m, _segs, opts) => ({ momentId: m.id, mp4: join(opts.outDir, `${m.id}.mp4`), srt: join(opts.outDir, `${m.id}.srt`), duration: 30 }),
+  };
+}
+
+const engines = () => ({
+  transcriber: { name: "fake", transcribe: async (c: AudioChunk) => [{ start: c.offset, end: c.offset + 5, text: "hi", words: [] }] },
+  llm: { name: "fake", json: async () => ({ data: {} as never, costUsd: null }) },
+});
+
+let root: string;
+beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), "editin-live-mcp-"));
+});
+afterEach(async () => {
+  await rm(root, { recursive: true, force: true });
+});
+
+async function connect(deps: PipelineDeps) {
+  const jobs = new JobManager(root, engines, deps);
+  const server = createMcpServer(jobs);
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  await server.connect(a);
+  const client = new Client({ name: "test", version: "1" });
+  await client.connect(b);
+  const call = async (name: string, args: Record<string, unknown> = {}) => {
+    const r = await client.callTool({ name, arguments: args });
+    const text = (r.content as { type: string; text: string }[])[0]!.text;
+    if (r.isError) throw new Error(text);
+    return JSON.parse(text);
+  };
+  return { client, call, jobs };
+}
+
+describe("mcp server", () => {
+  it("lists the six tools", async () => {
+    const { client } = await connect(fakeDeps(vod));
+    const { tools } = await client.listTools();
+    expect(tools.map((t) => t.name).sort()).toEqual(["clip_video", "list_jobs", "list_moments", "render_clip", "start_stream_watch", "stop_stream_watch"]);
+  });
+
+  it("clips a video, renders a moment and lists jobs", async () => {
+    const { call } = await connect(fakeDeps(vod));
+    const res = await call("clip_video", { url: vod.url, max: 2 });
+    expect(res.status).toBe("done");
+    expect(res.moments.map((m: { moment_id: string }) => m.moment_id)).toEqual(["m0", "m60"]);
+
+    const clip = await call("render_clip", { job_id: res.job_id, moment_id: "m60" });
+    expect(clip.mp4).toBe(join(root, res.job_id, "clips", "m60.mp4"));
+
+    const listed = await call("list_moments", { job_id: res.job_id, since: 1 });
+    expect(listed.moments).toHaveLength(1);
+    expect(listed.clips).toHaveLength(1);
+
+    const jobs = await call("list_jobs");
+    expect(jobs).toHaveLength(1);
+    expect(jobs[0]).toMatchObject({ job_id: res.job_id, moments: 2, clips: 1, status: "done" });
+  });
+
+  it("watches a live stream until stopped", async () => {
+    const { call } = await connect(fakeDeps({ ...vod, kind: "live", duration: null }, 5));
+    const { job_id } = await call("start_stream_watch", { url: vod.url });
+    await new Promise((r) => setTimeout(r, 60));
+    const mid = await call("list_moments", { job_id });
+    expect(mid.status).toBe("running");
+    expect(mid.moments.length).toBeGreaterThan(0);
+    const stopped = await call("stop_stream_watch", { job_id });
+    expect(stopped.status).toBe("stopped");
+  });
+
+  it("returns a tool error for an unknown job", async () => {
+    const { call } = await connect(fakeDeps(vod));
+    await expect(call("list_moments", { job_id: "nope" })).rejects.toThrow(/No job/);
+  });
+});
