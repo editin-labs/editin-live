@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanSegments, editedSegments, planCuts, toEdited } from "./cuts.js";
+import { cleanSegments, editedSegments, planCuts, snapToSpeech, toEdited } from "./cuts.js";
 import type { Segment } from "../types.js";
 
 const seg = (words: [number, number, string][]): Segment => ({ start: words[0]![0], end: words[words.length - 1]![1], text: words.map((w) => w[2]).join(" "), words: words.map(([start, end, text]) => ({ start, end, text })) });
@@ -49,6 +49,12 @@ describe("planCuts", () => {
     const out = cleanSegments(segs);
     expect(out.map((s) => s.text)).toEqual(["if we", "go"]);
     expect(out[0]!.words[0]).toEqual({ start: 26.5, end: 27, text: "if" });
+  });
+
+  it("moves word times out of real silence", () => {
+    const segs = [seg([[1, 1.4, "hello"], [2.1, 2.6, "there"]])];
+    const out = snapToSpeech(segs, [{ start: 0.5, end: 1.3 }, { start: 2.4, end: 3 }]);
+    expect(out[0]!.words.map((w) => [w.start, w.end])).toEqual([[1.3, 1.4], [2.1, 2.4]]);
   });
 
   it("maps source times to edited times", () => {

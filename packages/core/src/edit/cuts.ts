@@ -74,6 +74,27 @@ export function cleanSegments(segments: Segment[], maxWord = 1.2): Segment[] {
   return out;
 }
 
+/**
+ * Moves word times to the real speech: a word that starts inside a silence starts when the silence
+ * ends, and a word that ends inside a silence ends when it starts. Transcripts often put the first
+ * word after a pause too early.
+ */
+export function snapToSpeech(segments: Segment[], silences: Range[]): Segment[] {
+  if (!silences.length) return segments;
+  const inside = (t: number) => silences.find((z) => t > z.start + 0.02 && t < z.end - 0.02);
+  return segments.map((s) => {
+    const words = s.words.map((w) => {
+      let { start, end } = w;
+      const a = inside(start);
+      if (a && end > a.end + 0.05) start = a.end;
+      const b = inside(end);
+      if (b && b.start > start + 0.05) end = b.start;
+      return start === w.start && end === w.end ? w : { ...w, start, end };
+    });
+    return words.length ? { ...s, start: words[0]!.start, end: words[words.length - 1]!.end, words } : s;
+  });
+}
+
 /** All words in time order. A segment with no word times gives one "word" for the full segment. */
 export function wordsOf(segments: Segment[]): Word[] {
   const out: Word[] = [];

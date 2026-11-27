@@ -12,7 +12,7 @@ import { buildAss, groupWords as captionLines, timeLines, type GroupOptions } fr
 import { rasterCaptions } from "../render/raster.js";
 import { captionFont, captionStyleFor, zoomRanges, type Look } from "./look.js";
 import type { Llm, Segment, Transcriber, Word } from "../types.js";
-import { cleanSegments, cutSummary, editedSegments, planCuts, toEdited, type CutOptions, type CutPlan } from "./cuts.js";
+import { cleanSegments, snapToSpeech, cutSummary, editedSegments, planCuts, toEdited, type CutOptions, type CutPlan } from "./cuts.js";
 
 export type Chapter = { start: number; title: string };
 
@@ -326,9 +326,12 @@ export async function finishEdit(input: string, file: string, title: string, raw
   let t0 = now();
 
   // 3. The cuts (no AI).
-  const silences = await detectSilences(file, opts.maxPause ?? 0.7, opts.silenceDb ?? -35, opts.signal);
-  const plan = planCuts(segments, info.duration, { ...opts, silences });
-  const edited = editedSegments(segments, plan.keep);
+  // Silences of 0.3 s and more fix the word times; the longer ones become pause cuts.
+  const quiet = await detectSilences(file, 0.3, opts.silenceDb ?? -35, opts.signal);
+  const timed = snapToSpeech(segments, quiet);
+  const maxPause = opts.maxPause ?? 0.7;
+  const plan = planCuts(timed, info.duration, { ...opts, silences: quiet.filter((z) => z.end - z.start > maxPause) });
+  const edited = editedSegments(timed, plan.keep);
   timings.plan = (now() - t0) / 1000;
   const sum = cutSummary(plan);
   opts.onStatus?.(`Cuts: ${Object.entries(sum).map(([k, v]) => `${v.count} ${k} (${Math.round(v.seconds)} s)`).join(", ") || "none"}`);
@@ -353,7 +356,9 @@ export async function finishEdit(input: string, file: string, title: string, raw
   opts.onStatus?.(`Rendering ${fmt(plan.editedDuration)} of video`);
   const slug = slugify(title) || "edit";
   const mp4 = join(opts.outDir, `${slug}.mp4`);
-  const words = edited.flatMap((x) => x.words);
+  // Captions show 0.1 s before the word is said, as subtitles usually do.
+  const LEAD = 0.1;
+  const words = edited.flatMap((x) => x.words).map((w) => ({ ...w, start: Math.max(0, w.start - LEAD) }));
   const look = opts.look ?? {};
   const burned = await renderCut(file, plan.keep, mp4, work, opts.signal, opts.captions === false ? null : { words, size: { width: info.width, height: info.height }, duration: plan.editedDuration }, look, info);
   if (opts.captions !== false && look.captions?.style !== "none" && !burned.captions) opts.onStatus?.("Captions are not burned in (no libass and no font found). The SRT file has them.");
@@ -369,7 +374,7 @@ export async function finishEdit(input: string, file: string, title: string, raw
   timings.render = (now() - t0) / 1000;
 
   const srt = join(opts.outDir, `${slug}.srt`);
-  await writeFile(srt, srtOf(edited));
+  await writeFile(srt, srtOf(edited.map((x) => ({ ...x, words: x.words.map((w) => ({ ...w, start: Math.max(0, w.start - LEAD) })) }))));
   let chaptersFile: string | null = null;
   if (chapters.length) {
     chaptersFile = join(opts.outDir, `${slug}.chapters.txt`);

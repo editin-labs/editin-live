@@ -57,7 +57,8 @@ export async function ensureWhisperModel(
 }
 
 // The parts of `whisper-cli -ojf` JSON that we use. Offsets are in milliseconds.
-type WcToken = { text: string; offsets?: { from: number; to: number }; id?: number; p?: number };
+// t_dtw: the exact token time from DTW alignment, in 10 ms steps (-1 when DTW is off).
+type WcToken = { text: string; offsets?: { from: number; to: number }; id?: number; p?: number; t_dtw?: number };
 type WcSegment = { offsets: { from: number; to: number }; text: string; tokens?: WcToken[] };
 export type WhisperCppJson = { transcription?: WcSegment[] };
 
@@ -73,24 +74,38 @@ export function wordsFromWhisperCpp(json: WhisperCppJson): { words: Word[]; segm
   for (const seg of json.transcription ?? []) {
     const text = seg.text.trim();
     if (!text) continue;
-    segments.push({ start: seg.offsets.from / 1000, end: seg.offsets.to / 1000, text });
+    const segStart = seg.offsets.from / 1000;
+    const segEnd = seg.offsets.to / 1000;
+    const first = words.length;
     let cur: Word | null = null;
     for (const t of seg.tokens ?? []) {
       if (!t.text || isSpecial(t.text) || !t.offsets) continue;
       const startsWord = /^\s/.test(t.text) || cur === null;
       const piece = t.text.trim();
       if (!piece) continue;
-      const from = t.offsets.from / 1000;
-      const to = t.offsets.to / 1000;
+      // DTW times are exact; the plain token offsets can be seconds off.
+      const dtw = typeof t.t_dtw === "number" && t.t_dtw >= 0 ? t.t_dtw / 100 : null;
+      const from = dtw ?? t.offsets.from / 1000;
+      const to = dtw ?? t.offsets.to / 1000;
       if (startsWord && !/^[.,!?;:%)\]'’]/.test(piece)) {
         cur = { start: from, end: Math.max(from, to), text: piece };
         words.push(cur);
       } else if (cur) {
         cur.text += piece;
-        // Punctuation tokens often carry the pause after the word; do not stretch the word over it.
         if (/[\p{L}\p{N}]/u.test(piece)) cur.end = Math.max(cur.end, to);
       }
     }
+    const mine = words.slice(first);
+    const usedDtw = (seg.tokens ?? []).some((t) => typeof t.t_dtw === "number" && t.t_dtw >= 0);
+    if (usedDtw && mine.length) {
+      // DTW gives one time for each token, not an end: a word ends when the next one starts (at most 1 s later).
+      for (let i = 0; i < mine.length; i++) {
+        const w = mine[i]!;
+        const nextStart = mine[i + 1]?.start ?? Math.min(segEnd, w.start + 0.6);
+        w.end = Math.max(w.start + 0.08, Math.min(nextStart, w.start + 1));
+      }
+    }
+    segments.push(usedDtw && mine.length ? { start: mine[0]!.start, end: mine[mine.length - 1]!.end, text } : { start: segStart, end: segEnd, text });
   }
   // Keep times in order and never let a word end before it starts.
   for (let i = 0; i < words.length; i++) {
@@ -116,6 +131,9 @@ export type WhisperCppOptions = {
   log?: (message: string) => void;
 };
 
+/** The models that whisper.cpp has DTW alignment heads for. */
+const DTW_PRESETS = new Set(["tiny", "tiny.en", "base", "base.en", "small", "small.en", "medium", "medium.en", "large.v1", "large.v2", "large.v3", "large.v3.turbo"]);
+
 /** A Transcriber that runs whisper-cli on this machine. */
 export function whisperCppTranscriber(opts: WhisperCppOptions = {}): Transcriber {
   const model = opts.model ?? process.env.EDITIN_WHISPER_MODEL ?? "base.en";
@@ -138,7 +156,10 @@ export function whisperCppTranscriber(opts: WhisperCppOptions = {}): Transcriber
       // An English-only model (".en") cannot take another language.
       const lang = model.endsWith(".en") ? "en" : (o.language ?? "auto");
       try {
-        const r = await run(binary, ["-m", path, "-f", chunk.path, "-t", String(threads), "-l", lang, "-ojf", "-of", outBase, "-np"], { signal: o.signal });
+        // DTW gives exact word times. It needs the name of the model and flash attention off.
+        const preset = (model.endsWith(".bin") ? (/ggml-(.+)\.bin$/.exec(model)?.[1] ?? "") : model).replace(/-q\d.*$/, "");
+        const dtw = DTW_PRESETS.has(preset) ? ["-dtw", preset, "-nfa"] : [];
+        const r = await run(binary, ["-m", path, "-f", chunk.path, "-t", String(threads), "-l", lang, "-ojf", "-of", outBase, "-np", ...dtw], { signal: o.signal });
         if (r.code !== 0) throw new Error(`whisper-cli failed: ${lastErrorLine(r.stderr) || `exit code ${r.code}`}`);
         const json = JSON.parse(await readFile(`${outBase}.json`, "utf8")) as WhisperCppJson;
         return shiftSegments(parseWhisperCpp(json), chunk.offset);

@@ -111,3 +111,15 @@ describe("pickTranscriberName", () => {
     expect(pickTranscriberName({})).toBe("whisper-cpp");
   });
 });
+
+describe("whisper.cpp DTW times", () => {
+  it("uses the exact DTW time of each word (real whisper-cli 1.9.5 output with -dtw base.en)", async () => {
+    const { readFileSync } = await import("node:fs");
+    const json = JSON.parse(readFileSync(new URL("./__fixtures__/whisper-cpp-dtw.json", import.meta.url), "utf8"));
+    const segs = parseWhisperCpp(json);
+    const first = segs[0]!.words[0]!;
+    expect(first.text).toBe("and");
+    expect(first.start).toBeCloseTo(4.56); // the plain token offset says 0 s
+    expect(first.end).toBeGreaterThan(first.start);
+  });
+});
