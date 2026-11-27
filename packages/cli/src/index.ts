@@ -23,7 +23,7 @@ import {
   type RenderedClip,
   type Transcriber,
 } from "@editin/live-core";
-import { HELP, UsageError, parseCli, parseSelection, slugFor, type ClipFlags, type LookFlags } from "./args.js";
+import { HELP, UsageError, parseCli, parseSelection, slugFor, type ClipFlags, type EditinFlags, type LookFlags } from "./args.js";
 import { doctor } from "./doctor.js";
 import { loadDotEnv } from "./env.js";
 import { EDITIN_LINE, describeSource, fmtTime, formatMoment, paint } from "./format.js";
@@ -312,7 +312,7 @@ function version(): string {
 }
 
 /** editin-live edit: a talk to camera in, an edited video out. */
-async function editCommand(input: string, flags: ClipFlags, cut: { maxPause?: number; fillers: boolean; retakes: boolean; chapters: boolean; duration?: number }, lf: LookFlags = {}): Promise<number> {
+async function editCommand(input: string, flags: ClipFlags, cut: { maxPause?: number; fillers: boolean; retakes: boolean; chapters: boolean; duration?: number }, lf: LookFlags = {}, editin?: EditinFlags): Promise<number> {
   const { edit, liveEdit, formatTime, loadLook, findLook, mergeLooks } = await import("@editin/live-core");
   let look;
   try {
@@ -346,7 +346,8 @@ async function editCommand(input: string, flags: ClipFlags, cut: { maxPause?: nu
   if (cut.duration) setTimeout(() => stop.abort(), cut.duration * 1000).unref();
   try {
     const common = {
-      outDir, transcriber, llm: cut.chapters ? llm : null, language: flags.language, captions: look.captions?.style !== "none", look,
+      // Open in Editin: Editin draws the captions (the user can restyle them), so the MP4 has none.
+      outDir, transcriber, llm: cut.chapters ? llm : null, language: flags.language, captions: !editin && look.captions?.style !== "none", look,
       maxPause: cut.maxPause, fillers: cut.fillers, retakes: cut.retakes,
       onStatus: (m: string) => err.write(pe.dim(`[${secs()} s] ${m}\n`)),
     };
@@ -364,9 +365,41 @@ async function editCommand(input: string, flags: ClipFlags, cut: { maxPause?: nu
     if (r.chapters.length) out.write("\nChapters\n" + r.chapters.map((c) => `  ${formatTime(c.start).padStart(5)}  ${c.title}`).join("\n") + "\n");
     out.write(`\n  ${showPath(r.mp4)}\n  ${showPath(r.srt)}\n${r.chaptersFile ? `  ${showPath(r.chaptersFile)}\n` : ""}  ${showPath(r.planFile)}\n`);
     out.write(pe.dim(`\nDone in ${secs()} s.  ` + Object.entries(r.timings).map(([k, v]) => `${k} ${v.toFixed(1)} s`).join(" · ") + "\n"));
+    if (editin) {
+      // The edit is done and saved: a problem with Editin does not make the edit fail.
+      await openInEditin(r.planFile, { ...editin, editableCaptions: true });
+    }
     return 0;
   } catch (e) {
     err.write(`\n${e instanceof Error ? e.message : String(e)}\n`);
+    return 1;
+  }
+}
+
+/**
+ * Open in Editin: sends an edit (its folder or its edit.json) to the Editin app and prints the link.
+ * Without an API key it prints one line on how to get one. Returns the exit code.
+ */
+async function openInEditin(target: string, editin: EditinFlags): Promise<number> {
+  const { sendToEditin, EditinError, EDITIN_KEYS_URL } = await import("@editin/live-core");
+  if (!process.env.EDITIN_API_KEY?.trim()) {
+    err.write(`To open this edit in Editin, make an API key at ${EDITIN_KEYS_URL}, set EDITIN_API_KEY, then run: editin-live send ${showPath(resolve(target).replace(/[\\/]edit\.json$/, ""))}\n`);
+    return 1;
+  }
+  try {
+    const r = await sendToEditin(target, {
+      brandId: editin.brandId,
+      folderId: editin.folderId,
+      burnedCaptions: editin.editableCaptions ? false : undefined,
+      onStatus: (m) => err.write(pe.dim(`${m}\n`)),
+    });
+    out.write(`\n${po.bold("Opened in Editin:")} ${r.url}\n`);
+    if (r.existing) out.write(pe.dim("Editin had this file before: this is the same video.\n"));
+    else if (r.captions) out.write(pe.dim(`${r.captions} captions that you can restyle. Add a brand template, B-roll and post from Editin.\n`));
+    else if (!editin.editableCaptions) out.write(pe.dim("The MP4 shows its captions, so Editin added none. For captions that you can restyle, edit again with --to-editin.\n"));
+    return 0;
+  } catch (e) {
+    err.write(`${e instanceof EditinError ? e.message : `Could not open the edit in Editin: ${e instanceof Error ? e.message : String(e)}`}\n`);
     return 1;
   }
 }
@@ -395,7 +428,9 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
     case "clip":
       return clipCommand(cmd.url, cmd.flags);
     case "edit":
-      return editCommand(cmd.input, cmd.flags, cmd.cut, cmd.look);
+      return editCommand(cmd.input, cmd.flags, cmd.cut, cmd.look, cmd.editin);
+    case "send":
+      return openInEditin(cmd.target, cmd.editin);
   }
 }
 

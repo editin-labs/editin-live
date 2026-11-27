@@ -19,7 +19,8 @@ export type ClipFlags = {
 
 export type Command =
   | { cmd: "clip"; url: string; flags: ClipFlags }
-  | { cmd: "edit"; input: string; flags: ClipFlags; cut: { maxPause?: number; fillers: boolean; retakes: boolean; chapters: boolean; duration?: number }; look: LookFlags }
+  | { cmd: "edit"; input: string; flags: ClipFlags; cut: { maxPause?: number; fillers: boolean; retakes: boolean; chapters: boolean; duration?: number }; look: LookFlags; editin?: EditinFlags }
+  | { cmd: "send"; target: string; editin: EditinFlags }
   | { cmd: "render"; workDir: string; targets: string[]; flags: ClipFlags }
   | { cmd: "mcp" }
   | { cmd: "doctor" }
@@ -28,6 +29,14 @@ export type Command =
   | { cmd: "version" };
 
 export class UsageError extends Error {}
+
+/** Open in Editin: where the edit goes in the Editin app. */
+export type EditinFlags = {
+  brandId?: string;
+  folderId?: string;
+  /** send: the MP4 shows no captions, so Editin adds caption items that you can restyle. */
+  editableCaptions?: boolean;
+};
 
 /** The look flags of an edit. The brand file is read later, so these win over it. */
 export type LookFlags = {
@@ -58,6 +67,7 @@ Usage
   editin-live ui [--port 4317]                Open the local web page
   editin-live mcp                             Start the MCP server (stdio) for AI agents
   editin-live doctor                          Check the tools and keys that editin-live uses
+  editin-live send <out dir>                  Open an earlier edit in Editin (needs EDITIN_API_KEY)
 
 Options
   --out <dir>          Output folder (default ./editin-live-out/<name>-edit)
@@ -79,6 +89,11 @@ Options
   --brand <file>       A brand file (default: editin-live.json in this folder, if there is one)
   --no-captions        Same as --captions none
   --no-chapters        No chapters or title (no model call)
+  --to-editin          After the edit, open it in Editin: restyle the captions, add a brand template, post
+                       (the MP4 then has no burned captions: Editin adds captions you can change)
+  --editin-brand <id>  The Editin brand for the video (with --to-editin or send)
+  --editin-folder <id> The Editin folder for the video (with --to-editin or send)
+  --editable-captions  send: the MP4 has no burned captions; Editin adds captions you can change
   --transcriber <t>    whisper (local, free), groq, openai or deepgram
   --llm <p:model>      For example openrouter:deepseek/deepseek-v4.1-flash or ollama:qwen3:4b
   --language <code>    Spoken language, for example en
@@ -133,6 +148,10 @@ export function parseCli(argv: string[]): Command {
         watermark: { type: "string" },
         intro: { type: "string" },
         outro: { type: "string" },
+        "to-editin": { type: "boolean" },
+        "editin-brand": { type: "string" },
+        "editin-folder": { type: "string" },
+        "editable-captions": { type: "boolean" },
       },
     });
   } catch (e) {
@@ -174,6 +193,12 @@ export function parseCli(argv: string[]): Command {
     return { cmd: "ui", port, open: !v["no-open"] };
   }
   if (first === "help") return { cmd: "help" };
+  const editin: EditinFlags = { brandId: v["editin-brand"], folderId: v["editin-folder"], editableCaptions: v["editable-captions"] ?? false };
+  if (first === "send") {
+    const [target, ...extra] = rest;
+    if (!target || extra.length) throw new UsageError("Usage: editin-live send <out dir or edit.json>");
+    return { cmd: "send", target, editin };
+  }
   if (first === "moments") {
     // The older moment finder. Not in the help.
     const [url] = rest;
@@ -206,7 +231,7 @@ export function parseCli(argv: string[]): Command {
     intro: v.intro,
     outro: v.outro,
   };
-  return { cmd: "edit", input, flags, cut: { maxPause, fillers: !v["no-fillers"], retakes: !v["no-retakes"], chapters: !v["no-chapters"], duration: num("duration", v.duration, 10) }, look };
+  return { cmd: "edit", input, flags, cut: { maxPause, fillers: !v["no-fillers"], retakes: !v["no-retakes"], chapters: !v["no-chapters"], duration: num("duration", v.duration, 10) }, look, ...(v["to-editin"] ? { editin } : {}) };
 }
 
 /** A short folder name from the link: the YouTube video id, or the host and path. */
