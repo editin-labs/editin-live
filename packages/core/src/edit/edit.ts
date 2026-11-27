@@ -11,7 +11,7 @@ import { bin, probeMedia, RenderError, ffmpegError } from "../render/tools.js";
 import { pickEngine, slugify } from "../render/render.js";
 import { buildAss, groupWords as captionLines, timeLines, type GroupOptions } from "../render/captions.js";
 import { rasterCaptions } from "../render/raster.js";
-import { captionFont, captionStyleFor, zoomRanges, type Look } from "./look.js";
+import { captionFont, captionStyleFor, checkLook, zoomRanges, type Look } from "./look.js";
 import type { Llm, Segment, Transcriber, Word } from "../types.js";
 import { cleanSegments, snapToSpeech, cutSummary, editedSegments, planCuts, toEdited, type CutOptions, type CutPlan } from "./cuts.js";
 
@@ -198,7 +198,9 @@ export type CutMedia = { width: number; height: number; fps: number };
  * Renders the kept parts into one video, at the size and format of the source, in one ffmpeg pass:
  * the cuts, the zoom cuts, the captions, the watermark, then the intro and the outro.
  */
-export async function renderCut(file: string, keep: { start: number; end: number }[], out: string, dir: string, signal?: AbortSignal, captions?: { words: Word[]; size: { width: number; height: number }; duration: number } | null, look: Look = {}, media?: CutMedia): Promise<{ captions: boolean; introSeconds: number }> {
+export async function renderCut(file: string, keep: { start: number; end: number }[], out: string, dir: string, signal?: AbortSignal, captions?: { words: Word[]; size: { width: number; height: number }; duration: number } | null, lookIn: Look = {}, media?: CutMedia): Promise<{ captions: boolean; introSeconds: number }> {
+  // The look values go into the filter graph: check them here too, for callers that skip loadLook.
+  const look = checkLook(lookIn);
   const expr = keep.map((r) => `between(t,${r.start.toFixed(3)},${r.end.toFixed(3)})`).join("+");
   const m = media ?? { ...(await probeMedia(file, signal)) };
   const W = m.width & ~1, H = m.height & ~1, FPS = Math.min(60, Math.round(m.fps || 30));
@@ -290,6 +292,8 @@ export async function renderCut(file: string, keep: { start: number; end: number
 export async function edit(input: string, opts: EditOptions): Promise<EditResult> {
   const timings: Record<string, number> = {};
   let t0 = now();
+  // A bad look fails now, not after the transcript.
+  checkLook(opts.look ?? {});
   const work = join(opts.outDir, ".work");
   await mkdir(work, { recursive: true });
 

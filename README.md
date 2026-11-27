@@ -178,6 +178,16 @@ Put an `editin-live.json` file in the folder where you run editin-live. Each edi
 
 File paths are relative to the brand file. Flags win over the brand file. The intro moves the captions and the chapters, so they stay in sync.
 
+editin-live checks the brand file before the edit starts, and stops with a clear error if a value is wrong:
+
+- Colours are `#RRGGBB`.
+- `captions.style` is `bold`, `clean`, `karaoke` or `none`. `captions.position` is `bottom`, `middle` or `top`. `captions.size` is 1 to 20 (a percent of the video height).
+- `watermark.position` is `top-right`, `top-left`, `bottom-right` or `bottom-left`. `watermark.opacity` is 0 to 1. `watermark.width` is 1 to 50 (a percent of the video width).
+- `zoom` is `true`, `false` or `{ "amount": 1 to 2 }`.
+- The font is a `.ttf` file. The watermark is a `.png`, `.jpg`, `.jpeg` or `.webp` file. The intro and the outro are `.mp4`, `.mov`, `.m4v`, `.mkv` or `.webm` files. Each file must exist.
+
+The flags get the same checks.
+
 Want more styles, B-roll and brand templates that you change in an editor? [Open the edit in Editin](https://editin.app/?utm_source=github&utm_medium=readme&utm_campaign=editin-live-captions).
 
 ## Open the edit in Editin
@@ -241,6 +251,8 @@ claude mcp add editin-live -e OPENROUTER_API_KEY=your-key -- pnpm --silent --dir
 ```
 
 Change `/path/to/editin-live` to the folder where you cloned the repo.
+
+The MCP server does not read `editin-live.json` from its folder. To give it a brand file, set the full path in the `EDITIN_LIVE_BRAND` env var of the MCP config, for example `"EDITIN_LIVE_BRAND": "/Users/you/brand/editin-live.json"`.
 
 | Tool | What it does |
 |---|---|

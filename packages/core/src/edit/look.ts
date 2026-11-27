@@ -1,8 +1,9 @@
 // The look of an edit: caption style, brand font and colours, watermark, intro and outro, zoom cuts.
-// It comes from flags and from an optional brand file (editin-live.json).
+// It comes from flags and from an optional brand file (editin-live.json). checkLook checks it.
 
-import { existsSync, readFileSync } from "node:fs";
-import { dirname, isAbsolute, resolve } from "node:path";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { dirname, extname, isAbsolute, resolve } from "node:path";
+import { z } from "zod";
 import { defaultCaptionStyle, type CaptionStyle, type GroupOptions } from "../render/captions.js";
 import { loadCaptionFont, TrueTypeFont } from "../render/font.js";
 
@@ -37,18 +38,113 @@ export type Look = {
 
 export const BRAND_FILE = "editin-live.json";
 
-/** Reads a brand file. File paths in it are relative to the file. */
-export function loadLook(path: string): Look {
-  const raw = JSON.parse(readFileSync(path, "utf8")) as Look;
-  const base = dirname(resolve(path));
-  const abs = (p?: string) => (p && !isAbsolute(p) ? resolve(base, p) : p);
-  return {
+/** The file types that each path of a look may have. */
+const FONT_TYPES = [".ttf"];
+const IMAGE_TYPES = [".png", ".jpg", ".jpeg", ".webp"];
+const VIDEO_TYPES = [".mp4", ".mov", ".m4v", ".mkv", ".webm"];
+
+const color = z.string().regex(/^#[0-9a-fA-F]{6}$/, "must be a colour like #FFA800");
+
+/**
+ * The shape of a look. The values go into ffmpeg filters and caption files, so each one must have
+ * the right type and range: a text in a number field could add a filter.
+ */
+const lookSchema = z
+  .object({
+    captions: z
+      .object({
+        style: z.enum(["bold", "clean", "karaoke", "none"]).optional(),
+        font: z.string().min(1).optional(),
+        color: color.optional(),
+        highlight: color.optional(),
+        position: z.enum(["bottom", "middle", "top"]).optional(),
+        size: z.number().min(1).max(20).optional(),
+        box: z.boolean().optional(),
+      })
+      .strict()
+      .optional(),
+    watermark: z
+      .object({
+        image: z.string().min(1),
+        position: z.enum(["top-right", "top-left", "bottom-right", "bottom-left"]).optional(),
+        opacity: z.number().min(0).max(1).optional(),
+        width: z.number().min(1).max(50).optional(),
+      })
+      .strict()
+      .optional(),
+    intro: z.string().min(1).optional(),
+    outro: z.string().min(1).optional(),
+    zoom: z.union([z.boolean(), z.object({ amount: z.number().min(1).max(2).optional() }).strict()]).optional(),
+  })
+  .strict();
+
+/** An error for a look that is not valid. The message tells the field and the problem. */
+export class LookError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "LookError";
+  }
+}
+
+/** Checks that a path of a look is a file with one of the types. */
+function checkFile(path: string | undefined, field: string, types: string[]): string[] {
+  if (path === undefined) return [];
+  if (!types.includes(extname(path).toLowerCase())) return [`${field} must be a ${types.join(", ")} file (got ${path})`];
+  try {
+    if (statSync(path).isFile()) return [];
+  } catch {
+    // Not there: the message below.
+  }
+  return [`${field} is not a file: ${path}`];
+}
+
+/**
+ * Checks a look: the types and ranges of its values, and the files that it names.
+ * The paths must be absolute or relative to `base`. Returns the look with absolute paths.
+ * Throws a LookError that names the source (`from`, for example the brand file).
+ */
+export function checkLook(input: unknown, from = "The look", base = process.cwd()): Look {
+  const parsed = lookSchema.safeParse(input ?? {});
+  if (!parsed.success) {
+    const problems = parsed.error.issues.map((i) => `${i.path.join(".") || "(top)"}: ${i.message}`);
+    throw new LookError(`${from} is not valid: ${problems.join("; ")}`);
+  }
+  const raw = parsed.data;
+  const abs = (p?: string) => (p === undefined ? undefined : isAbsolute(p) ? p : resolve(base, p));
+  const look: Look = {
     ...raw,
     captions: raw.captions ? { ...raw.captions, font: abs(raw.captions.font) } : undefined,
     watermark: raw.watermark ? { ...raw.watermark, image: abs(raw.watermark.image)! } : undefined,
     intro: abs(raw.intro),
     outro: abs(raw.outro),
   };
+  const problems = [
+    ...checkFile(look.captions?.font, "captions.font", FONT_TYPES),
+    ...checkFile(look.watermark?.image, "watermark.image", IMAGE_TYPES),
+    ...checkFile(look.intro, "intro", VIDEO_TYPES),
+    ...checkFile(look.outro, "outro", VIDEO_TYPES),
+  ];
+  if (problems.length) throw new LookError(`${from} is not valid: ${problems.join("; ")}`);
+  return dropUndefined(look);
+}
+
+/** Removes the keys with no value, so a checked look merges like the input. */
+function dropUndefined(look: Look): Look {
+  const out = Object.fromEntries(Object.entries(look).filter(([, v]) => v !== undefined)) as Look;
+  if (out.captions) out.captions = Object.fromEntries(Object.entries(out.captions).filter(([, v]) => v !== undefined));
+  return out;
+}
+
+/** Reads and checks a brand file. File paths in it are relative to the file. */
+export function loadLook(path: string): Look {
+  const file = resolve(path);
+  let raw: unknown;
+  try {
+    raw = JSON.parse(readFileSync(file, "utf8"));
+  } catch (e) {
+    throw new LookError(`Could not read the brand file ${file}: ${e instanceof SyntaxError ? "it is not valid JSON" : (e as Error).message}`);
+  }
+  return checkLook(raw, `The brand file ${file}`, dirname(file));
 }
 
 /** The brand file in the folder, when there is one. */

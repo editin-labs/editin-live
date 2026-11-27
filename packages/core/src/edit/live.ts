@@ -13,6 +13,7 @@ import { parseM3u8, rewindPlan } from "../ingest/hls.js";
 import { bin, RenderError, ffmpegError } from "../render/tools.js";
 import type { Segment } from "../types.js";
 import { edit, finishEdit, transcribeRange, fmt, type EditOptions, type EditResult } from "./edit.js";
+import { checkLook } from "./look.js";
 
 export type LiveEditOptions = EditOptions & {
   /** Stops the recording (the stream goes on, the edit is made from what we have). Not the same as `signal`, which cancels all. */
@@ -59,6 +60,8 @@ function trackProgress(child: ChildProcess, onTime: (sec: number) => void): void
 export async function liveEdit(url: string, opts: LiveEditOptions): Promise<EditResult> {
   const status = (m: string) => opts.onStatus?.(m);
   await checkUrl(url);
+  // A bad look fails now, not after the stream.
+  checkLook(opts.look ?? {});
   const r = await run(bin.ytdlp, [...ytdlpBaseArgs(), "-J", url], { signal: opts.signal });
   if (r.code !== 0) throw new RenderError(`Could not read the link: ${r.stderr.trim().split("\n").pop() ?? "unknown error"}`, "input");
   const info = JSON.parse(r.stdout) as Info;

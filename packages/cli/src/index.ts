@@ -313,18 +313,20 @@ function version(): string {
 
 /** editin-live edit: a talk to camera in, an edited video out. */
 async function editCommand(input: string, flags: ClipFlags, cut: { maxPause?: number; fillers: boolean; retakes: boolean; chapters: boolean; duration?: number }, lf: LookFlags = {}, editin?: EditinFlags): Promise<number> {
-  const { edit, liveEdit, formatTime, loadLook, findLook, mergeLooks } = await import("@editin/live-core");
+  const { edit, liveEdit, formatTime, loadLook, findLook, mergeLooks, checkLook } = await import("@editin/live-core");
   let look;
   try {
-    look = mergeLooks(lf.brand ? loadLook(resolve(lf.brand)) : findLook(), {
-      captions: { style: lf.captions, font: lf.font && resolve(lf.font), color: lf.color, highlight: lf.highlight, position: lf.position, box: lf.box },
+    // The flags get the same checks as the brand file: types, ranges and files that exist.
+    const fromFlags = checkLook({
+      captions: { style: lf.captions, font: lf.font, color: lf.color, highlight: lf.highlight, position: lf.position, box: lf.box },
       zoom: lf.zoom,
-      watermark: lf.watermark ? { image: resolve(lf.watermark) } : undefined,
-      intro: lf.intro && resolve(lf.intro),
-      outro: lf.outro && resolve(lf.outro),
-    });
+      watermark: lf.watermark ? { image: lf.watermark } : undefined,
+      intro: lf.intro,
+      outro: lf.outro,
+    }, "The look options");
+    look = mergeLooks(lf.brand ? loadLook(resolve(lf.brand)) : findLook(), fromFlags);
   } catch (e) {
-    err.write(`The brand file could not be read: ${e instanceof Error ? e.message : String(e)}\n`);
+    err.write(`${e instanceof Error ? e.message : String(e)}\n`);
     return 1;
   }
   const { transcriber, llm } = engines(flags);

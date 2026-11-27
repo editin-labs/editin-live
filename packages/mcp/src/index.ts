@@ -9,7 +9,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { JobManager, type JobState } from "./jobs.js";
-import { checkUrl, edit, findLook, liveEdit, mergeLooks, pickLlm, pickTranscriber, sendToEditin, type EditResult } from "@editin/live-core";
+import { checkUrl, edit, liveEdit, loadLook, mergeLooks, pickLlm, pickTranscriber, sendToEditin, type EditResult } from "@editin/live-core";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -59,6 +59,15 @@ function renderOpts(o: { aspect?: "9:16" | "1:1" | "16:9"; captions?: boolean; h
   return { aspect: o.aspect, captions: o.captions, height: o.hd ? 1920 : undefined };
 }
 
+/**
+ * The brand file of the MCP server: only the path that the user sets in EDITIN_LIVE_BRAND.
+ * The server does not read editin-live.json from its folder, because an agent can write files there.
+ */
+export function brandLook(env: Record<string, string | undefined> = process.env) {
+  const path = env.EDITIN_LIVE_BRAND?.trim();
+  return path ? loadLook(path) : null;
+}
+
 export function createMcpServer(jobs = new JobManager()): McpServer {
   const server = new McpServer({ name: "editin-live", version: VERSION });
 
@@ -83,7 +92,7 @@ export function createMcpServer(jobs = new JobManager()): McpServer {
       description:
         "Edits a live stream while it runs: give the link of a stream that is live now (YouTube, Twitch). It records and transcribes as the person talks; call stop_edit to end it, or it ends with the stream, and the edited video is ready about a minute later. " +
         "It also edits recordings: a link to a past video or a local file of a person who talks to a camera. " +
-        "It cuts dead air, long pauses, filler words (um, uh), repeated words, retakes and setup talk, adds a small zoom on every other cut, burns in word captions (style: bold, clean or karaoke), and writes a title and YouTube chapters. A brand file (editin-live.json in the server folder) sets the font, colours, watermark, intro and outro. " +
+        "It cuts dead air, long pauses, filler words (um, uh), repeated words, retakes and setup talk, adds a small zoom on every other cut, burns in word captions (style: bold, clean or karaoke), and writes a title and YouTube chapters. A brand file (the path in the EDITIN_LIVE_BRAND env var of the MCP config) sets the font, colours, watermark, intro and outro. " +
         "The output keeps the size and format of the source. Free and local: it runs on this machine. " +
         "It waits up to wait_seconds and returns the files (MP4, SRT, chapters). If the edit is not done by then, it returns an edit_id: call get_edit with it later.",
       inputSchema: {
@@ -107,7 +116,7 @@ export function createMcpServer(jobs = new JobManager()): McpServer {
         const outDir = join(process.env.EDITIN_LIVE_HOME ?? join(homedir(), ".editin-live"), "edits", id);
         const entry = { status: "running" as "running" | "done" | "failed", input, log: [] as string[], result: undefined as EditResult | undefined, error: undefined as string | undefined, done: Promise.resolve(), stop: new AbortController(), live: null as { recorded: number; transcribed: number } | null, captions: captions !== false && caption_style !== "none" };
         const common = { outDir, transcriber: pickTranscriber(process.env), llm: chapters === false ? null : pickLlm(process.env), maxPause: max_pause, captions, language, onStatus: (m: string) => entry.log.push(m),
-          look: mergeLooks(findLook(), { captions: { style: caption_style, highlight: highlight_color }, zoom }) };
+          look: mergeLooks(brandLook(), { captions: { style: caption_style, highlight: highlight_color }, zoom }) };
         const job = isLink ? liveEdit(input, { ...common, stop: entry.stop.signal, onLive: (l) => (entry.live = l) }) : edit(input, common);
         entry.done = job
           .then((r) => { entry.result = r; entry.status = "done"; })

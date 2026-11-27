@@ -6,7 +6,8 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import type { AudioChunk, Moment, PipelineDeps, Source } from "@editin/live-core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createMcpServer } from "./index.js";
+import { brandLook, createMcpServer } from "./index.js";
+import { writeFile } from "node:fs/promises";
 import { JobManager } from "./jobs.js";
 
 const vod: Source = { url: "https://x.test/v", title: "Talk", kind: "vod", duration: 300, site: "test" };
@@ -107,5 +108,15 @@ describe("mcp server", () => {
     const { call } = await connect(fakeDeps(vod));
     await expect(call("edit_video", { input: "http://169.254.169.254/latest/meta-data/", wait_seconds: 0 })).rejects.toThrow(/private network/);
     await expect(call("edit_video", { input: "http://127.0.0.1:8080/x.m3u8", wait_seconds: 0 })).rejects.toThrow(/private network/);
+  });
+
+  it("reads a brand file only from EDITIN_LIVE_BRAND", async () => {
+    expect(brandLook({})).toBeNull();
+    const good = join(root, "brand.json");
+    await writeFile(good, JSON.stringify({ captions: { highlight: "#FFA800" } }));
+    expect(brandLook({ EDITIN_LIVE_BRAND: good })?.captions?.highlight).toBe("#FFA800");
+    const bad = join(root, "bad.json");
+    await writeFile(bad, JSON.stringify({ zoom: { amount: "1)[x]" } }));
+    expect(() => brandLook({ EDITIN_LIVE_BRAND: bad })).toThrow(/is not valid/);
   });
 });
