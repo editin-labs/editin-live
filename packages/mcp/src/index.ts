@@ -2,7 +2,7 @@
 // Nothing here may write to stdout: stdout carries the MCP messages. Logs go to stderr.
 
 import { realpathSync, statSync } from "node:fs";
-import { basename, delimiter, dirname, relative, resolve, sep } from "node:path";
+import { basename, delimiter, dirname, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
@@ -70,9 +70,10 @@ export function brandLook(env: Record<string, string | undefined> = process.env)
 
 /**
  * The real path of a local file that an agent gives to edit_video. The file must be inside one of
- * the folders in EDITIN_LIVE_INPUT_DIRS (a list split by the OS path delimiter), default the home
- * folder. A dot folder or a dot file (for example ~/.ssh) is never allowed. Links (symlinks) are
- * followed first, so a link cannot point outside. The CLI does not use this check.
+ * the folders in EDITIN_LIVE_INPUT_DIRS (a list split by the OS path delimiter), default ~/Movies,
+ * ~/Downloads and ~/Desktop. A dot folder, a dot file (for example ~/.ssh) and ~/Library are never
+ * allowed, also when EDITIN_LIVE_INPUT_DIRS names them. Links (symlinks) are followed first, so a
+ * link cannot point outside. The CLI does not use this check.
  */
 export function checkInputFile(input: string, env: Record<string, string | undefined> = process.env, home = homedir()): string {
   const given = input.startsWith("file://") ? fileURLToPath(input) : input;
@@ -84,7 +85,17 @@ export function checkInputFile(input: string, env: Record<string, string | undef
     throw new Error(`There is no file at ${given}.`);
   }
   const custom = env.EDITIN_LIVE_INPUT_DIRS?.split(delimiter).map((d) => d.trim()).filter(Boolean);
-  const dirs = custom?.length ? custom : [home];
+  const dirs = custom?.length ? custom : ["Movies", "Downloads", "Desktop"].map((d) => join(home, d));
+  const refused = () => new Error(`editin-live does not read files in dot folders (such as ~/.ssh) or in ~/Library.`);
+  if (real.split(sep).some((part) => part.startsWith("."))) throw refused();
+  let realHome = home;
+  try {
+    realHome = realpathSync(home);
+  } catch {
+    // No home folder: only the dot check applies.
+  }
+  const library = join(realHome, "Library");
+  if (real === library || real.startsWith(library + sep)) throw refused();
   for (const dir of dirs) {
     let root: string;
     try {
@@ -93,10 +104,9 @@ export function checkInputFile(input: string, env: Record<string, string | undef
       continue;
     }
     if (!real.startsWith(root.endsWith(sep) ? root : root + sep)) continue;
-    if (relative(root, real).split(sep).some((part) => part.startsWith("."))) continue;
     return real;
   }
-  throw new Error(`editin-live reads local files only from ${dirs.join(", ")}, and not from dot folders such as ~/.ssh. To allow other folders, set EDITIN_LIVE_INPUT_DIRS in the MCP config.`);
+  throw new Error(`editin-live reads local files only from ${dirs.join(", ")}. To allow other folders, set EDITIN_LIVE_INPUT_DIRS in the MCP config.`);
 }
 
 /** The folder of the MCP edits: EDITIN_LIVE_HOME/edits, default ~/.editin-live/edits. */
@@ -170,7 +180,7 @@ export function createMcpServer(jobs = new JobManager(), opts: McpOptions = {}):
         "The output keeps the size and format of the source. Free and local: it runs on this machine. " +
         "It waits up to wait_seconds and returns the files (MP4, SRT, chapters). If the edit is not done by then, it returns an edit_id: call get_edit with it later.",
       inputSchema: {
-        input: z.string().min(3).describe("A video link (YouTube, Twitch VOD and others) or the full path of a local video file. Local files must be in the home folder (not in a dot folder), or in a folder of EDITIN_LIVE_INPUT_DIRS."),
+        input: z.string().min(3).describe("A video link (YouTube, Twitch VOD and others) or the full path of a local video file. Local files must be in ~/Movies, ~/Downloads or ~/Desktop, or in a folder of EDITIN_LIVE_INPUT_DIRS (never in a dot folder or ~/Library)."),
         max_pause: z.number().min(0.2).max(5).optional().describe("Silences longer than this (seconds) are made shorter. Default 0.7."),
         captions: z.boolean().optional().describe("Burn captions into the video. Default true. The SRT file is always written."),
         caption_style: z.enum(["bold", "clean", "karaoke", "none"]).optional().describe("bold (default): large, the spoken word in colour. clean: smaller subtitles. karaoke: big, 3 words at a time."),

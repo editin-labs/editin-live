@@ -156,9 +156,17 @@ describe("mcp server", () => {
       expect(() => checkInputFile(join(root, "nope.mp4"), env)).toThrow(/There is no file/);
       // A list of folders, split by the OS delimiter.
       expect(checkInputFile(join(other, "secret.mp4"), { EDITIN_LIVE_INPUT_DIRS: `${root}${delimiter}${other}` })).toBe(join(await realpath(other), "secret.mp4"));
-      // The default is the home folder.
-      expect(checkInputFile(join(root, "videos", "talk.mp4"), {}, root)).toBe(join(real, "videos", "talk.mp4"));
+      // The default is ~/Movies, ~/Downloads and ~/Desktop of the home folder.
+      await mkdir(join(root, "Movies"));
+      await mkdir(join(root, "Library", "Mail"), { recursive: true });
+      await writeFile(join(root, "Movies", "talk.mp4"), "x");
+      await writeFile(join(root, "Library", "Mail", "inbox.mp4"), "x");
+      expect(checkInputFile(join(root, "Movies", "talk.mp4"), {}, root)).toBe(join(real, "Movies", "talk.mp4"));
+      expect(() => checkInputFile(join(root, "videos", "talk.mp4"), {}, root)).toThrow(/reads local files only/);
       expect(() => checkInputFile(join(root, ".ssh", "id_rsa"), {}, root)).toThrow(/dot folders/);
+      // ~/Library and dot folders stay refused, also when EDITIN_LIVE_INPUT_DIRS names them.
+      expect(() => checkInputFile(join(root, "Library", "Mail", "inbox.mp4"), { EDITIN_LIVE_INPUT_DIRS: join(root, "Library") }, root)).toThrow(/Library/);
+      expect(() => checkInputFile(join(root, ".ssh", "id_rsa"), { EDITIN_LIVE_INPUT_DIRS: join(root, ".ssh") }, root)).toThrow(/dot folders/);
     } finally {
       await rm(other, { recursive: true, force: true });
     }
