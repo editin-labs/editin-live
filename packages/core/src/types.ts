@@ -106,3 +106,29 @@ export type WatchOptions = {
   language?: string;
   signal?: AbortSignal;
 };
+
+/**
+ * The main entry (packages/core/src/pipeline.ts):
+ *   export function watch(url: string, opts: WatchOptions): AsyncIterable<JobEvent>
+ * It probes the source, reads the audio (VOD: all of it, in chunks; live: the rewind, then each window),
+ * transcribes it, finds moments, and yields events as soon as each one is known.
+ * It also writes <workDir>/clips.json (Job, below) after each change.
+ *
+ *   export function renderMoment(source: Source, moment: Moment, segments: Segment[], opts: RenderOptions): Promise<RenderedClip>
+ * It downloads only that section of the video, crops it, burns the captions and writes the MP4 and the SRT.
+ */
+export type WatchFn = (url: string, opts: WatchOptions) => AsyncIterable<JobEvent>;
+export type RenderMomentFn = (source: Source, moment: Moment, segments: Segment[], opts: RenderOptions) => Promise<RenderedClip>;
+
+/** The saved state of a job: <workDir>/clips.json. */
+export type Job = {
+  version: 1;
+  source: Source;
+  status: "running" | "done" | "stopped" | "failed";
+  moments: Moment[];
+  clips: RenderedClip[];
+  /** Seconds of the source that the job has transcribed. */
+  transcribedTo: number;
+  startedAt: string;
+  updatedAt: string;
+};
