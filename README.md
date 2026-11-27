@@ -180,6 +180,27 @@ File paths are relative to the brand file. Flags win over the brand file. The in
 
 Want more styles, B-roll and brand templates that you change in an editor? [Open the edit in Editin](https://editin.app/?utm_source=github&utm_medium=readme&utm_campaign=editin-live-captions).
 
+## Open the edit in Editin
+
+[Editin](https://editin.app/?utm_source=github&utm_medium=readme&utm_campaign=editin-live-send) is the paid app from the makers of editin-live. Send an edit there to change it in an editor:
+
+- Restyle the captions: Editin makes captions from the word times, so you can change the font, the colours and the place.
+- Put a brand template on the video.
+- Add B-roll, images, texts and sounds.
+- Post the video to your channels.
+
+1. Make an API key in Editin: Settings > API keys (https://editin.app/settings/api-keys).
+2. Put it in your environment or in `.env`: `EDITIN_API_KEY=ek_...`
+3. Add `--to-editin` to the edit:
+
+```bash
+editin-live talk.mp4 --to-editin
+```
+
+The edit then has no burned captions in the MP4, because Editin draws them. At the end, the tool prints `Opened in Editin: <link>`.
+
+To send an earlier edit, give its output folder: `editin-live send ./editin-live-out/talk-edit`. That MP4 usually shows its captions, so Editin adds none. If you made the edit with `--no-captions`, add `--editable-captions`. `--editin-brand <id>` and `--editin-folder <id>` put the video in a brand or a folder. Agents use the `send_to_editin` MCP tool.
+
 ## What does it cut?
 
 | Cut | How it finds it | AI? |
