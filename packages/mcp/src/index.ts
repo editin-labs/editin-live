@@ -2,7 +2,7 @@
 // Nothing here may write to stdout: stdout carries the MCP messages. Logs go to stderr.
 
 import { realpathSync, statSync } from "node:fs";
-import { delimiter, relative, resolve, sep } from "node:path";
+import { basename, delimiter, dirname, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
@@ -99,6 +99,32 @@ export function checkInputFile(input: string, env: Record<string, string | undef
   throw new Error(`editin-live reads local files only from ${dirs.join(", ")}, and not from dot folders such as ~/.ssh. To allow other folders, set EDITIN_LIVE_INPUT_DIRS in the MCP config.`);
 }
 
+/** The folder of the MCP edits: EDITIN_LIVE_HOME/edits, default ~/.editin-live/edits. */
+export function editsRoot(env: Record<string, string | undefined> = process.env): string {
+  return join(env.EDITIN_LIVE_HOME ?? join(homedir(), ".editin-live"), "edits");
+}
+
+/**
+ * The edit.json of an out_dir that an agent gives to send_to_editin. Its real path must be inside the
+ * edits folder of this server, and the file must be edit.json. So an agent cannot send other files.
+ */
+export function checkOutDir(outDir: string, env: Record<string, string | undefined> = process.env): string {
+  const refuse = () => new Error(`send_to_editin sends only edits in ${editsRoot(env)}. Send the edit_id, or the out_dir of an edit that this server made.`);
+  let root: string;
+  let plan: string;
+  try {
+    root = realpathSync(editsRoot(env));
+    const real = realpathSync(resolve(outDir));
+    const dir = statSync(real).isDirectory() ? real : basename(real) === "edit.json" ? dirname(real) : null;
+    if (!dir) throw refuse();
+    plan = realpathSync(join(dir, "edit.json"));
+  } catch {
+    throw refuse();
+  }
+  if (!plan.startsWith(root + sep) || basename(plan) !== "edit.json") throw refuse();
+  return plan;
+}
+
 export type McpOptions = {
   /** Default: process.env. */
   env?: Record<string, string | undefined>;
@@ -166,7 +192,7 @@ export function createMcpServer(jobs = new JobManager(), opts: McpOptions = {}):
         const running = [...edits.values()].filter((x) => x.status === "running").length;
         if (running >= maxRunning) throw new Error(`${running} edits run now, and the limit is ${maxRunning}. Wait for one to end (get_edit), or end a live one (stop_edit), then try again.`);
         const id = randomUUID().slice(0, 8);
-        const outDir = join(env.EDITIN_LIVE_HOME ?? join(homedir(), ".editin-live"), "edits", id);
+        const outDir = join(editsRoot(env), id);
         const entry = { status: "running" as "running" | "done" | "failed", input, log: [] as string[], result: undefined as EditResult | undefined, error: undefined as string | undefined, done: Promise.resolve(), stop: new AbortController(), live: null as { recorded: number; transcribed: number } | null, captions: captions !== false && caption_style !== "none" };
         const common = { outDir, transcriber: pickTranscriber(env), llm: chapters === false ? null : pickLlm(env), maxPause: max_pause, captions, language, onStatus: (m: string) => entry.log.push(m),
           look: mergeLooks(brandLook(env), { captions: { style: caption_style, highlight: highlight_color }, zoom }) };
@@ -221,7 +247,7 @@ export function createMcpServer(jobs = new JobManager(), opts: McpOptions = {}):
         "For captions that the user can restyle, make the edit with captions: false; else the MP4 shows its captions and Editin adds none. Returns the Editin link.",
       inputSchema: {
         edit_id: z.string().min(1).optional().describe("An edit of this session (edit_video)."),
-        out_dir: z.string().min(1).optional().describe("Or the output folder of an earlier edit (it has edit.json)."),
+        out_dir: z.string().min(1).optional().describe("Or the output folder of an earlier edit of this server (in ~/.editin-live/edits; it has edit.json)."),
         brand_id: z.string().optional().describe("An Editin brand ID."),
         folder_id: z.string().optional().describe("An Editin folder ID."),
         editable_captions: z.boolean().optional().describe("True: the MP4 has no burned captions. Default: known for edit_id, else false."),
@@ -232,8 +258,8 @@ export function createMcpServer(jobs = new JobManager(), opts: McpOptions = {}):
         const e = edit_id ? edits.get(edit_id) : undefined;
         if (edit_id && !e) throw new Error(`There is no edit ${edit_id} in this server session. Send out_dir.`);
         if (e && (e.status !== "done" || !e.result)) throw new Error(`The edit ${edit_id} is ${e.status}. Call get_edit, then try again when it is done.`);
-        const target = e?.result?.planFile ?? out_dir;
-        if (!target) throw new Error("Send edit_id or out_dir.");
+        if (!e && !out_dir) throw new Error("Send edit_id or out_dir.");
+        const target = e?.result?.planFile ?? checkOutDir(out_dir!, env);
         const editable = editable_captions ?? (e ? !e.captions : false);
         const r = await sendToEditin(target, { brandId: brand_id, folderId: folder_id, burnedCaptions: !editable });
         return ok({ video_id: r.videoId, url: r.url, editor_url: r.editorUrl, captions: r.captions, existing: r.existing, hint: "Give the user the url: they watch and comment there, and open the editor from it." });

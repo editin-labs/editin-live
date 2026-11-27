@@ -6,7 +6,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import type { AudioChunk, Moment, PipelineDeps, Source } from "@editin/live-core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { brandLook, checkInputFile, createMcpServer, type McpOptions } from "./index.js";
+import { brandLook, checkInputFile, checkOutDir, createMcpServer, type McpOptions } from "./index.js";
 import { mkdir, realpath, symlink, writeFile } from "node:fs/promises";
 import { delimiter } from "node:path";
 import { JobManager } from "./jobs.js";
@@ -167,5 +167,33 @@ describe("mcp server", () => {
   it("refuses an edit_video file outside the input folders", async () => {
     const { call } = await connect(fakeDeps(vod));
     await expect(call("edit_video", { input: "/etc/hosts", wait_seconds: 0 })).rejects.toThrow(/reads local files only/);
+  });
+
+  it("sends only edit.json files of edits in the edits folder", async () => {
+    const env = { EDITIN_LIVE_HOME: root };
+    const edit = join(root, "edits", "abc123");
+    const other = await mkdtemp(join(tmpdir(), "editin-live-other-"));
+    try {
+      await mkdir(edit, { recursive: true });
+      await writeFile(join(edit, "edit.json"), "{}");
+      await writeFile(join(other, "edit.json"), "{}");
+      const plan = join(await realpath(edit), "edit.json");
+      expect(checkOutDir(edit, env)).toBe(plan);
+      expect(checkOutDir(join(edit, "edit.json"), env)).toBe(plan);
+      expect(() => checkOutDir(other, env)).toThrow(/sends only edits in/);
+      expect(() => checkOutDir(join(edit, "..", "..", "..", "etc"), env)).toThrow(/sends only edits in/);
+      // A link inside the folder to a file outside is refused.
+      const linked = join(root, "edits", "linked");
+      await mkdir(linked);
+      await symlink(join(other, "edit.json"), join(linked, "edit.json"));
+      expect(() => checkOutDir(linked, env)).toThrow(/sends only edits in/);
+    } finally {
+      await rm(other, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses a send_to_editin out_dir outside the edits folder", async () => {
+    const { call } = await connect(fakeDeps(vod));
+    await expect(call("send_to_editin", { out_dir: "/etc" })).rejects.toThrow(/sends only edits in/);
   });
 });

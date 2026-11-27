@@ -67,10 +67,12 @@ type EditJson = {
   [key: string]: unknown;
 };
 
-/** The edit.json of an output folder, or the file itself. */
+/** The edit.json of an output folder, or the file itself. Another file name is an error. */
 export function editJsonPath(target: string): string {
   const path = resolve(target);
-  return path.endsWith(".json") ? path : join(path, "edit.json");
+  if (!path.endsWith(".json")) return join(path, "edit.json");
+  if (basename(path) !== "edit.json") throw new EditinError(`Send an output folder or its edit.json, not ${basename(path)}.`, "input");
+  return path;
 }
 
 /** The fields of edit.json that Editin gets. Local paths (input) and the cut lists stay on this computer. */
@@ -99,7 +101,9 @@ export async function sendToEditin(target: string, opts: SendToEditinOptions = {
   try {
     edit = JSON.parse(await readFile(planFile, "utf8")) as EditJson;
   } catch (e) {
-    throw new EditinError(`Could not read ${planFile}: ${e instanceof Error ? e.message : String(e)}`, "input");
+    // Do not put the parse error in the message: it can show the text of the file.
+    const why = e instanceof SyntaxError ? "it is not valid JSON" : (e as NodeJS.ErrnoException).code === "ENOENT" ? "the file is not there" : "the file cannot be read";
+    throw new EditinError(`Could not read ${planFile}: ${why}. Make the edit again.`, "input");
   }
   // An older edit.json names no MP4: then the folder's only MP4 is the edit.
   const name = edit.mp4 ?? (await readdir(dirname(planFile)).catch(() => [] as string[])).filter((f) => f.endsWith(".mp4")).reduce<string | undefined>((one, f, i) => (i === 0 ? f : undefined), undefined);

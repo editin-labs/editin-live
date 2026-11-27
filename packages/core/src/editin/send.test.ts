@@ -96,6 +96,14 @@ describe("sendToEditin", () => {
     await expect(sendToEditin(dir, { env: { EDITIN_API_KEY: "ek_old" }, fetch: bad, probe })).rejects.toMatchObject({ kind: "auth", status: 401 });
     const refused = fakeEditin([], (c) => (c.url.endsWith("/imports/editin-live") ? { status: 422, body: { error: "Brand not found." } } : undefined));
     await expect(sendToEditin(dir, { env: { EDITIN_API_KEY: "ek_test" }, fetch: refused, probe })).rejects.toThrow("Editin answered 422: Brand not found.");
+    // A file that is not JSON: the error does not show its text.
+    const other = await mkdtemp(join(tmpdir(), "editin-send-bad-"));
+    await writeFile(join(other, "edit.json"), "root:x:0:0:secret-line");
+    const err = await sendToEditin(other, { env: { EDITIN_API_KEY: "ek_test" }, fetch: fakeEditin([]), probe }).catch((e: Error) => e);
+    expect(err).toBeInstanceOf(EditinError);
+    expect((err as Error).message).toMatch(/is not valid JSON/);
+    expect((err as Error).message).not.toMatch(/root|secret/);
+    await rm(other, { recursive: true, force: true });
     await rm(join(dir, "fix.mp4"));
     await expect(sendToEditin(dir, { env: { EDITIN_API_KEY: "ek_test" }, fetch: fakeEditin([]), probe })).rejects.toBeInstanceOf(EditinError);
   });
@@ -105,6 +113,7 @@ describe("editJsonPath and editPayload", () => {
   it("finds edit.json in a folder and keeps the file when given", () => {
     expect(editJsonPath("/out/talk-edit")).toBe("/out/talk-edit/edit.json");
     expect(editJsonPath("/out/talk-edit/edit.json")).toBe("/out/talk-edit/edit.json");
+    expect(() => editJsonPath("/home/me/.aws/credentials.json")).toThrow(/not credentials.json/);
   });
 
   it("drops the local paths and the cut lists", () => {

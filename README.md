@@ -209,7 +209,7 @@ editin-live talk.mp4 --to-editin
 
 The edit then has no burned captions in the MP4, because Editin draws them. At the end, the tool prints `Opened in Editin: <link>`.
 
-To send an earlier edit, give its output folder: `editin-live send ./editin-live-out/talk-edit`. That MP4 usually shows its captions, so Editin adds none. If you made the edit with `--no-captions`, add `--editable-captions`. `--editin-brand <id>` and `--editin-folder <id>` put the video in a brand or a folder. Agents use the `send_to_editin` MCP tool.
+To send an earlier edit, give its output folder: `editin-live send ./editin-live-out/talk-edit`. That MP4 usually shows its captions, so Editin adds none. If you made the edit with `--no-captions`, add `--editable-captions`. `--editin-brand <id>` and `--editin-folder <id>` put the video in a brand or a folder. Agents use the `send_to_editin` MCP tool. It sends only the edits that the MCP server made (an `edit_id`, or an `out_dir` in `~/.editin-live/edits`).
 
 ## What does it cut?
 
