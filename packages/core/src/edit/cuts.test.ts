@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { editedSegments, planCuts, toEdited } from "./cuts.js";
+import { cleanSegments, editedSegments, planCuts, toEdited } from "./cuts.js";
 import type { Segment } from "../types.js";
 
 const seg = (words: [number, number, string][]): Segment => ({ start: words[0]![0], end: words[words.length - 1]![1], text: words.map((w) => w[2]).join(" "), words: words.map(([start, end, text]) => ({ start, end, text })) });
@@ -42,6 +42,13 @@ describe("planCuts", () => {
     // A silence that the transcript says has a word in it: the word and its guard stay.
     const q = planCuts(segs, 7, { silences: [{ start: 0.2, end: 1.9 }] });
     expect(q.cuts.filter((c) => c.reason === "pause").every((c) => c.end <= 1 - 0.12 + 1e-6)).toBe(true);
+  });
+
+  it("cleans non-speech tokens and words with broken times", () => {
+    const segs = [seg([[0, 27, "if"], [27.1, 27.4, "we"]]), { start: 30, end: 40, text: "(music)", words: [] }, seg([[41, 41.2, "[BLANK_AUDIO]"], [41.3, 41.6, "go"]])];
+    const out = cleanSegments(segs);
+    expect(out.map((s) => s.text)).toEqual(["if we", "go"]);
+    expect(out[0]!.words[0]).toEqual({ start: 26.5, end: 27, text: "if" });
   });
 
   it("maps source times to edited times", () => {

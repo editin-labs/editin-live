@@ -12,7 +12,7 @@ import { buildAss, defaultCaptionStyle, groupWords as captionLines, timeLines, t
 import { rasterCaptions } from "../render/raster.js";
 import { loadCaptionFont } from "../render/font.js";
 import type { Llm, Segment, Transcriber, Word } from "../types.js";
-import { cutSummary, editedSegments, planCuts, toEdited, type CutOptions, type CutPlan } from "./cuts.js";
+import { cleanSegments, cutSummary, editedSegments, planCuts, toEdited, type CutOptions, type CutPlan } from "./cuts.js";
 
 export type Chapter = { start: number; title: string };
 
@@ -145,8 +145,17 @@ export async function writeChapters(llm: Llm, segments: Segment[], duration: num
   return { title: data.title.trim(), chapters: chapters.map((c) => ({ start: Math.round(c.start), title: c.title.trim() })) };
 }
 
-/** An SRT file of the edited video. */
+/** An SRT file of the edited video, in short lines (up to 7 words), like the burned captions. */
 export function srtOf(segments: Segment[]): string {
+  const words = segments.flatMap((s) => s.words);
+  if (words.length) {
+    const lines = timeLines(captionLines(words, WIDE_LINES), words[words.length - 1]!.end + 1);
+    return srtCues(lines.map((l) => ({ start: l.start, end: l.end, text: l.words.map((w) => w.text.trim()).join(" ") })));
+  }
+  return srtCues(segments);
+}
+
+function srtCues(segments: { start: number; end: number; text: string }[]): string {
   const t = (sec: number) => {
     const ms = Math.max(0, Math.round(sec * 1000));
     const h = Math.floor(ms / 3600000), m = Math.floor((ms % 3600000) / 60000), s = Math.floor((ms % 60000) / 1000);
@@ -236,7 +245,8 @@ export async function edit(input: string, opts: EditOptions): Promise<EditResult
  * The steps after the transcript: cut plan, chapters, render, files.
  * The live edit calls it when the stream ends, with the transcript that it made while the stream ran.
  */
-export async function finishEdit(input: string, file: string, title: string, segments: Segment[], opts: EditOptions, timings: Record<string, number> = {}): Promise<EditResult> {
+export async function finishEdit(input: string, file: string, title: string, rawSegments: Segment[], opts: EditOptions, timings: Record<string, number> = {}): Promise<EditResult> {
+  const segments = cleanSegments(rawSegments);
   const work = join(opts.outDir, ".work");
   await mkdir(work, { recursive: true });
   const info = await probeMedia(file, opts.signal);

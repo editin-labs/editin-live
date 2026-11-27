@@ -52,6 +52,28 @@ export function norm(text: string): string {
   return text.toLowerCase().replace(/[^\p{L}\p{N}']+/gu, "");
 }
 
+/** A token that is not speech: "(music)", "[BLANK_AUDIO]", "♪". */
+const NON_SPEECH = /^\s*([\[(].*[\])]|♪+|\*.*\*)\s*$/;
+
+/**
+ * Cleans a transcript before the cuts and the captions: drops non-speech tokens, and makes a word
+ * that lasts too long (a timing error on music or noise) short. The end time is the reliable one,
+ * so the word keeps its end.
+ */
+export function cleanSegments(segments: Segment[], maxWord = 1.2): Segment[] {
+  const out: Segment[] = [];
+  for (const s of segments) {
+    if (NON_SPEECH.test(s.text)) continue;
+    const words = s.words
+      .filter((w) => !NON_SPEECH.test(w.text) && w.text.trim())
+      .map((w) => (w.end - w.start > maxWord ? { ...w, start: Math.max(w.start, w.end - 0.5) } : w));
+    if (s.words.length && !words.length) continue;
+    const text = words.length ? words.map((w) => w.text.trim()).join(" ").replace(/\s+([,.!?;:])/g, "$1") : s.text;
+    out.push({ start: words[0]?.start ?? s.start, end: words[words.length - 1]?.end ?? s.end, text, words });
+  }
+  return out;
+}
+
 /** All words in time order. A segment with no word times gives one "word" for the full segment. */
 export function wordsOf(segments: Segment[]): Word[] {
   const out: Word[] = [];
