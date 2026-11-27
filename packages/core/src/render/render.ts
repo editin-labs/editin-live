@@ -61,7 +61,7 @@ function filterPath(p: string): string {
   return `'${p.replace(/\\/g, "/").replace(/'/g, "'\\''").replace(/:/g, "\\:")}'`;
 }
 
-async function pickEngine(want: CaptionEngine | undefined): Promise<CaptionEngine> {
+export async function pickEngine(want: CaptionEngine | undefined): Promise<CaptionEngine> {
   if (want === "none") return "none";
   const env = process.env.EDITIN_CAPTIONS as CaptionEngine | undefined;
   const choice = want ?? (env === "ass" || env === "raster" ? env : undefined);

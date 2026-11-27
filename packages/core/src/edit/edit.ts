@@ -3,12 +3,15 @@
 
 import { mkdir, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
-import { basename, extname, join, resolve } from "node:path";
+import { basename, dirname, extname, join, resolve } from "node:path";
 import { run } from "../ingest/proc.js";
 import { ytdlpBaseArgs } from "../ingest/ytdlp.js";
 import { bin, probeMedia, RenderError, ffmpegError } from "../render/tools.js";
-import { slugify } from "../render/render.js";
-import type { Llm, Segment, Transcriber } from "../types.js";
+import { pickEngine, slugify } from "../render/render.js";
+import { buildAss, defaultCaptionStyle, groupWords as captionLines, timeLines, type GroupOptions } from "../render/captions.js";
+import { rasterCaptions } from "../render/raster.js";
+import { loadCaptionFont } from "../render/font.js";
+import type { Llm, Segment, Transcriber, Word } from "../types.js";
 import { cutSummary, editedSegments, planCuts, toEdited, type CutOptions, type CutPlan } from "./cuts.js";
 
 export type Chapter = { start: number; title: string };
@@ -20,6 +23,8 @@ export type EditOptions = CutOptions & {
   /** For chapters and the title. Without it, the edit has no chapters. */
   llm?: Llm | null;
   language?: string;
+  /** Burn captions into the video (default true). The SRT file is always written. */
+  captions?: boolean;
   /** Seconds of audio in each transcription piece. Default 300. */
   chunkSeconds?: number;
   onStatus?: (message: string) => void;
@@ -115,14 +120,52 @@ export function srtOf(segments: Segment[]): string {
   return segments.map((s, i) => `${i + 1}\n${t(s.start)} --> ${t(Math.max(s.end, s.start + 0.5))}\n${s.text}\n`).join("\n");
 }
 
-/** Renders the kept parts into one video, at the size and format of the source. */
-export async function renderCut(file: string, keep: { start: number; end: number }[], out: string, dir: string, signal?: AbortSignal): Promise<void> {
+/** Lines for a wide video: up to 7 words, like lower-third subtitles. */
+const WIDE_LINES: GroupOptions = { maxWords: 7, maxChars: 34, maxGap: 0.7, breakOnClause: true };
+
+/** The caption layer for the edited video: an ASS file, or PNG files with an ffconcat list. Null when there is no way to burn captions. */
+async function captionLayer(words: Word[], size: { width: number; height: number }, duration: number, dir: string): Promise<{ ass?: string; fontsDir?: string; list?: string; y?: number } | null> {
+  const engine = await pickEngine(undefined);
+  if (engine === "none" || !words.length) return null;
+  const font = loadCaptionFont();
+  const style = defaultCaptionStyle(size.width, size.height, font?.font.family ?? "Arial");
+  if (size.width > size.height) {
+    style.fontSize = Math.round(size.height * 0.05);
+    style.outline = Math.max(2, Math.round(style.fontSize * 0.12));
+    style.centerY = Math.round(size.height * 0.86);
+  }
+  const tall = size.height > size.width * 1.2;
+  const lines = timeLines(captionLines(words, tall ? undefined : WIDE_LINES), duration);
+  if (engine === "ass") {
+    const ass = join(dir, "captions.ass");
+    await writeFile(ass, buildAss(lines, { style, watermark: null }));
+    return { ass, fontsDir: font ? dirname(font.path) : undefined };
+  }
+  if (!font) return null;
+  const caps = await rasterCaptions(font.font, lines, style, duration, dir);
+  return caps.list ? { list: caps.list, y: caps.y } : null;
+}
+
+/** A path in an ffmpeg filter: escape the characters that the filter parser uses. */
+const fpath = (p: string) => p.replace(/\\/g, "/").replace(/:/g, "\\:").replace(/'/g, "\\'");
+
+/** Renders the kept parts into one video, at the size and format of the source, with captions when given. */
+export async function renderCut(file: string, keep: { start: number; end: number }[], out: string, dir: string, signal?: AbortSignal, captions?: { words: Word[]; size: { width: number; height: number }; duration: number } | null): Promise<{ captions: boolean }> {
   const expr = keep.map((r) => `between(t,${r.start.toFixed(3)},${r.end.toFixed(3)})`).join("+");
-  const graph = `[0:v]select='${expr}',setpts=N/FRAME_RATE/TB[v];[0:a]aselect='${expr}',asetpts=N/SR/TB[a]`;
+  const layer = captions ? await captionLayer(captions.words, captions.size, captions.duration, dir) : null;
+  const inputs = ["-i", file];
+  let video = `[0:v]select='${expr}',setpts=N/FRAME_RATE/TB`;
+  if (layer?.ass) video += `,ass=${fpath(layer.ass)}${layer.fontsDir ? `:fontsdir=${fpath(layer.fontsDir)}` : ""}[v]`;
+  else if (layer?.list) {
+    inputs.push("-f", "concat", "-safe", "0", "-i", layer.list);
+    video += `[vs];[1:v]format=rgba[cap];[vs][cap]overlay=0:${layer.y ?? 0}:eof_action=pass:format=auto[v]`;
+  } else video += "[v]";
+  const graph = `${video};[0:a]aselect='${expr}',asetpts=N/SR/TB[a]`;
   const script = join(dir, "cut.filter");
   await writeFile(script, graph);
-  const r = await run(bin.ffmpeg, ["-hide_banner", "-loglevel", "error", "-y", "-i", file, "-/filter_complex", script, "-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", out], { signal });
+  const r = await run(bin.ffmpeg, ["-hide_banner", "-loglevel", "error", "-y", ...inputs, "-/filter_complex", script, "-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", out], { signal });
   if (r.code !== 0) throw new RenderError(`Could not render the edit: ${ffmpegError(r.stderr)}`, "render");
+  return { captions: Boolean(layer) };
 }
 
 /** A talk to camera in (a link or a file), an edited video out. */
@@ -180,7 +223,9 @@ export async function edit(input: string, opts: EditOptions): Promise<EditResult
   opts.onStatus?.(`Rendering ${fmt(plan.editedDuration)} of video`);
   const slug = slugify(title) || "edit";
   const mp4 = join(opts.outDir, `${slug}.mp4`);
-  await renderCut(file, plan.keep, mp4, work, opts.signal);
+  const words = edited.flatMap((x) => x.words);
+  const burned = await renderCut(file, plan.keep, mp4, work, opts.signal, opts.captions === false ? null : { words, size: { width: info.width, height: info.height }, duration: plan.editedDuration });
+  if (opts.captions !== false && !burned.captions) opts.onStatus?.("Captions are not burned in (no libass and no font found). The SRT file has them.");
   timings.render = (now() - t0) / 1000;
 
   const srt = join(opts.outDir, `${slug}.srt`);

@@ -321,7 +321,7 @@ async function editCommand(input: string, flags: ClipFlags, cut: { maxPause?: nu
   err.write(pe.dim(`editin-live edit  ·  ${transcriber.name}${cut.chapters ? ` + ${llm.name}` : ""}\n`));
   try {
     const r = await edit(input, {
-      outDir, transcriber, llm: cut.chapters ? llm : null, language: flags.language,
+      outDir, transcriber, llm: cut.chapters ? llm : null, language: flags.language, captions: flags.captions,
       maxPause: cut.maxPause, fillers: cut.fillers, retakes: cut.retakes,
       onStatus: (m) => err.write(pe.dim(`[${secs()} s] ${m}\n`)),
     });
