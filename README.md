@@ -1,3 +1,7 @@
+<p align="center">
+  <a href="https://editin.app/?utm_source=github&utm_medium=readme&utm_campaign=editin-live"><img src="docs/assets/editin-logo.png" alt="Editin" width="64" height="64"></a>
+</p>
+
 <h1 align="center">editin-live</h1>
 
 <p align="center">
@@ -6,11 +10,22 @@
 </p>
 
 <p align="center">
-  Free · Open source (MIT) · Runs on your computer · MCP server for Claude, Cursor and other AI agents
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-FFA800" alt="MIT license"></a>
+  <img src="https://img.shields.io/badge/price-free-FFA800" alt="Free">
+  <a href="#use-editin-live-from-claude-cursor-or-another-ai-agent-mcp"><img src="https://img.shields.io/badge/MCP-server-111111" alt="MCP server"></a>
+  <img src="https://img.shields.io/badge/runs-locally-111111" alt="Runs locally">
 </p>
 
 <p align="center">
-  <img src="docs/assets/demo.svg" alt="editin-live: paste a live stream link, the best moments arrive in about 20 seconds, and each one becomes a 9:16 clip with word captions" width="880">
+  <img src="docs/assets/hero.svg" alt="editin-live: a live stream with chat plays; the best moments light up on its timeline with a score; each moment becomes a 9:16 clip with word captions for YouTube Shorts, TikTok and Instagram Reels" width="100%">
+</p>
+
+<p align="center">
+  <a href="#quick-start"><strong>Quick start</strong></a> ·
+  <a href="#how-do-i-make-clips-from-a-live-stream">Clip a live stream</a> ·
+  <a href="#use-editin-live-from-claude-cursor-or-another-ai-agent-mcp">MCP for AI agents</a> ·
+  <a href="#how-it-works">How it works</a> ·
+  <a href="#faq">FAQ</a>
 </p>
 
 ---
@@ -26,6 +41,24 @@ editin-live is a free, open source **live stream clipper**. It watches a live st
 - **For AI agents.** An MCP server lets Claude, Cursor or any other MCP client clip videos and watch streams for you.
 
 It works with YouTube Live, Twitch, past streams (VODs), podcasts, interviews, talks and webinars. It works with any link that [yt-dlp](https://github.com/yt-dlp/yt-dlp) can read.
+
+### Why not a paid clip tool?
+
+| | editin-live | Typical paid clip tools |
+|---|---|---|
+| Clips a stream **while it is live** | Yes | Usually after the stream ends |
+| Price | Free | A monthly plan or credits |
+| Where it runs | Your computer. You upload nothing | Their servers. You upload the video |
+| Which AI model | Any: Claude, OpenRouter, OpenAI, Groq or local Ollama | Their model |
+| AI agents (MCP) | Yes, 6 tools | Rarely |
+| Open source | Yes, MIT | No |
+
+### Who is it for?
+
+- **Streamers** who want Shorts and TikToks from each stream, with no editor.
+- **Podcasters and interviewers** who want the best minutes of each episode.
+- **Marketing teams** who turn webinars, launches and talks into short videos.
+- **Developers and AI agents** who need a clip tool that they can call from code or MCP.
 
 ## Quick start
 
