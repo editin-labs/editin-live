@@ -6,7 +6,7 @@
 
 The frames come from the video ["A woman recording audio podcast"](https://www.pexels.com/video/a-woman-recording-audio-podcast-6953426/) by [Karola G (kaboompics)](https://www.pexels.com/@karola-g) on Pexels. The Pexels license lets you use and change the video for free. The license does not require credit, but we give it here.
 
-The scores, titles, captions and numbers in the hero are examples. They do not come from this video.
+The cuts, chapters, captions and numbers in the hero are examples. They do not come from this video.
 
 ## Build the hero again
 

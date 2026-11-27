@@ -32,37 +32,27 @@ export class UsageError extends Error {}
 export const TRANSCRIBERS = ["whisper", "groq", "openai", "deepgram"] as const;
 const ASPECTS = ["9:16", "1:1", "16:9"] as const;
 
-export const HELP = `editin-live: paste a live stream or video link, get short vertical clips with captions.
+export const HELP = `editin-live: talk to a camera, live or recorded. Get an edited video back.
 
 Usage
-  editin-live edit <link|file> [options]      A talk to camera in, an edited video out
-  editin-live <url> [options]                 Find the best moments, then render the ones you pick
-  editin-live render <workDir> <n|id...>      Render moments from a saved job
+  editin-live <link|file> [options]           Edit a talk to camera: cut dead air, pauses, "um"s and retakes; add captions and chapters
   editin-live ui [--port 4317]                Open the local web page
   editin-live mcp                             Start the MCP server (stdio) for AI agents
   editin-live doctor                          Check the tools and keys that editin-live uses
 
 Options
-  --out <dir>          Output folder (default ./editin-live-out/<slug>)
-  --max-pause <s>      edit: make silences longer than this shorter (default 0.7)
-  --no-fillers         edit: keep "um" and "uh"
-  --no-retakes         edit: keep retakes (a sentence said again)
-  --no-chapters        edit: no chapters or title (no model call)
-  --auto               Render each moment when it is found; do not ask
-  --max <n>            Stop after n moments
-  --rewind <s>         Live: seconds of the recent past to read first (default 900)
-  --window <s>         Live: seconds in each window (default 180)
-  --aspect <a>         9:16 (default), 1:1 or 16:9
-  --hd                 Render at 1920 px high (default 1280)
-  --no-captions        Do not burn captions into the video
+  --out <dir>          Output folder (default ./editin-live-out/<name>-edit)
+  --max-pause <s>      Make silences longer than this shorter (default 0.7)
+  --no-fillers         Keep "um" and "uh"
+  --no-retakes         Keep retakes (a sentence said again)
+  --no-captions        Do not burn captions into the video (the SRT file is still written)
+  --no-chapters        No chapters or title (no model call)
   --transcriber <t>    whisper (local, free), groq, openai or deepgram
-  --llm <p:model>      For example anthropic:claude-haiku-5-5 or ollama:qwen3
+  --llm <p:model>      For example openrouter:deepseek/deepseek-v4.1-flash or ollama:qwen3:4b
   --language <code>    Spoken language, for example en
-  --json               Print JSON lines of job events (for scripts)
   -h, --help           Show this help
   -v, --version        Show the version
-
-Keys come from the environment or a .env file in this folder.`;
+`;
 
 function num(name: string, v: string | undefined, min = 0): number | undefined {
   if (v === undefined) return undefined;
@@ -140,20 +130,23 @@ export function parseCli(argv: string[]): Command {
     return { cmd: "ui", port, open: !v["no-open"] };
   }
   if (first === "help") return { cmd: "help" };
-  if (first === "edit") {
-    const [input, ...more] = rest;
-    if (!input || more.length) throw new UsageError("Usage: editin-live edit <link or file> [options]");
-    const maxPause = num("max-pause", v["max-pause"]);
-    return { cmd: "edit", input, flags, cut: { maxPause, fillers: !v["no-fillers"], retakes: !v["no-retakes"], chapters: !v["no-chapters"] } };
+  if (first === "moments") {
+    // The older moment finder. Not in the help.
+    const [url] = rest;
+    if (!url) throw new UsageError("Usage: editin-live moments <url>");
+    return { cmd: "clip", url, flags };
   }
   if (first === "render") {
     const [workDir, ...targets] = rest;
     if (!workDir || targets.length === 0) throw new UsageError("Usage: editin-live render <workDir> <n|momentId...>");
     return { cmd: "render", workDir, targets: targets.flatMap((t) => t.split(",")).filter(Boolean), flags };
   }
-  if (rest.length > 0) throw new UsageError(`Give one link only (got ${pos.length} arguments)`);
-  if (!/^https?:\/\//i.test(first) && !first.includes(".")) throw new UsageError(`"${first}" is not a link or a command. Run editin-live --help`);
-  return { cmd: "clip", url: first, flags };
+  // The main command: edit a talk to camera. "editin-live edit <x>" also works.
+  const [input, ...more] = first === "edit" ? rest : pos;
+  if (!input || more.length) throw new UsageError("Usage: editin-live <link or file> [options]");
+  if (!/^https?:\/\//i.test(input) && !input.includes(".") && !input.includes("/")) throw new UsageError(`"${input}" is not a link, a file or a command. Run editin-live --help`);
+  const maxPause = num("max-pause", v["max-pause"]);
+  return { cmd: "edit", input, flags, cut: { maxPause, fillers: !v["no-fillers"], retakes: !v["no-retakes"], chapters: !v["no-chapters"] } };
 }
 
 /** A short folder name from the link: the YouTube video id, or the host and path. */

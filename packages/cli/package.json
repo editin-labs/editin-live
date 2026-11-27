@@ -1,7 +1,7 @@
 {
   "name": "editin-live",
   "version": "0.1.0",
-  "description": "Paste a live stream or video link. Get short vertical clips with captions.",
+  "description": "Talk to a camera, live or recorded. Get an edited video back: no dead air, no ums, with captions and chapters.",
   "license": "MIT",
   "type": "module",
   "bin": {
@@ -17,23 +17,23 @@
     "@editin/live-ui": "workspace:*"
   },
   "keywords": [
-    "live stream clipper",
-    "livestream",
-    "clips",
-    "shorts",
-    "tiktok",
-    "reels",
-    "youtube live",
-    "twitch",
-    "vertical video",
+    "video editor",
+    "talking head",
+    "live stream",
+    "silence removal",
+    "jump cut",
+    "filler words",
     "captions",
+    "subtitles",
+    "youtube chapters",
     "whisper",
+    "ffmpeg",
     "mcp",
     "mcp-server",
     "ai",
-    "opusclip alternative",
-    "video",
-    "podcast clips"
+    "descript alternative",
+    "podcast",
+    "webinar"
   ],
   "homepage": "https://github.com/editin-labs/editin-live#readme",
   "repository": {

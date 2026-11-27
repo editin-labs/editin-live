@@ -5,14 +5,17 @@ import { parseDotEnv } from "./env.js";
 describe("parseCli", () => {
   it("parses a link with defaults", () => {
     const c = parseCli(["https://youtu.be/abc"]);
-    expect(c).toMatchObject({ cmd: "clip", url: "https://youtu.be/abc" });
-    if (c.cmd !== "clip") throw new Error();
+    expect(c).toMatchObject({ cmd: "edit", input: "https://youtu.be/abc", cut: { fillers: true, retakes: true, chapters: true } });
+    expect(parseCli(["edit", "talk.mp4"])).toMatchObject({ cmd: "edit", input: "talk.mp4" });
+    expect(parseCli(["moments", "https://youtu.be/abc"])).toMatchObject({ cmd: "clip", url: "https://youtu.be/abc" });
+    if (c.cmd !== "edit") throw new Error();
     expect(c.flags).toMatchObject({ auto: false, aspect: "9:16", hd: false, captions: true, json: false });
     expect(c.flags.max).toBeUndefined();
   });
 
   it("parses all the flags", () => {
     const c = parseCli([
+      "moments",
       "https://twitch.tv/x",
       "--auto",
       "--max",
