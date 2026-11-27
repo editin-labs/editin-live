@@ -50,7 +50,7 @@ Options
   --hd                 Render at 1920 px high (default 1280)
   --no-captions        Do not burn captions into the video
   --transcriber <t>    whisper (local, free), groq, openai or deepgram
-  --llm <p:model>      For example anthropic:claude-haiku-4-5 or ollama:qwen3
+  --llm <p:model>      For example anthropic:claude-haiku-5-5 or ollama:qwen3
   --language <code>    Spoken language, for example en
   --json               Print JSON lines of job events (for scripts)
   -h, --help           Show this help

@@ -5,7 +5,40 @@
   "license": "MIT",
   "type": "module",
   "main": "./src/index.ts",
-  "exports": { ".": "./src/index.ts" },
-  "scripts": { "typecheck": "tsc --noEmit", "test": "vitest run" },
-  "dependencies": { "@editin/live-core": "workspace:*", "@modelcontextprotocol/sdk": "^1.20.0", "zod": "^3.25.0" }
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@editin/live-core": "workspace:*",
+    "@modelcontextprotocol/sdk": "^1.20.0",
+    "zod": "^3.25.0"
+  },
+  "keywords": [
+    "live stream clipper",
+    "livestream",
+    "clips",
+    "shorts",
+    "tiktok",
+    "reels",
+    "youtube live",
+    "twitch",
+    "vertical video",
+    "captions",
+    "whisper",
+    "mcp",
+    "mcp-server",
+    "ai",
+    "opusclip alternative",
+    "video",
+    "podcast clips"
+  ],
+  "homepage": "https://github.com/editin-labs/editin-live#readme",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/editin-labs/editin-live.git"
+  }
 }

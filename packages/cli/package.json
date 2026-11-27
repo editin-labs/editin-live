@@ -4,7 +4,40 @@
   "description": "Paste a live stream or video link. Get short vertical clips with captions.",
   "license": "MIT",
   "type": "module",
-  "bin": { "editin-live": "./src/index.ts" },
-  "scripts": { "typecheck": "tsc --noEmit", "test": "vitest run" },
-  "dependencies": { "@editin/live-core": "workspace:*", "@editin/live-mcp": "workspace:*", "@editin/live-ui": "workspace:*" }
+  "bin": {
+    "editin-live": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@editin/live-core": "workspace:*",
+    "@editin/live-mcp": "workspace:*",
+    "@editin/live-ui": "workspace:*"
+  },
+  "keywords": [
+    "live stream clipper",
+    "livestream",
+    "clips",
+    "shorts",
+    "tiktok",
+    "reels",
+    "youtube live",
+    "twitch",
+    "vertical video",
+    "captions",
+    "whisper",
+    "mcp",
+    "mcp-server",
+    "ai",
+    "opusclip alternative",
+    "video",
+    "podcast clips"
+  ],
+  "homepage": "https://github.com/editin-labs/editin-live#readme",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/editin-labs/editin-live.git"
+  }
 }
