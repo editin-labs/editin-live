@@ -8,3 +8,4 @@ export * from "./moments/index.js";
 export * from "./render/index.js";
 // transcribe and render both have a groupWords. The top level gives the transcript one.
 export { groupWords, type GroupOptions } from "./transcribe/index.js";
+export * from "./edit/index.js";

@@ -1,0 +1,41 @@
+import { describe, expect, it } from "vitest";
+import { editedSegments, planCuts, toEdited } from "./cuts.js";
+import type { Segment } from "../types.js";
+
+const seg = (words: [number, number, string][]): Segment => ({ start: words[0]![0], end: words[words.length - 1]![1], text: words.map((w) => w[2]).join(" "), words: words.map(([start, end, text]) => ({ start, end, text })) });
+
+describe("planCuts", () => {
+  it("cuts the head, the tail, long pauses and filler words", () => {
+    const segs = [seg([[2, 2.4, "Hello"], [2.5, 2.9, "everyone."]]), seg([[6, 6.3, "Um,"], [6.4, 6.8, "today"], [6.9, 7.3, "we"], [7.4, 7.9, "ship."]])];
+    const p = planCuts(segs, 12);
+    const reasons = p.cuts.map((c) => c.reason);
+    expect(reasons).toContain("head");
+    expect(reasons).toContain("tail");
+    expect(reasons).toContain("filler");
+    expect(reasons).toContain("pause");
+    expect(p.editedDuration).toBeLessThan(4);
+    expect(p.keep[0]!.start).toBeCloseTo(1.75);
+  });
+
+  it("keeps the second try of a retake", () => {
+    const segs = [seg([[0, 0.3, "So"], [0.4, 0.7, "the"], [0.8, 1.2, "main"], [1.3, 1.6, "thing"]]), seg([[3, 3.3, "So"], [3.4, 3.7, "the"], [3.8, 4.2, "main"], [4.3, 4.6, "thing"], [4.7, 5, "is"], [5.1, 5.5, "speed."]])];
+    const p = planCuts(segs, 6);
+    expect(p.cuts.some((c) => c.reason === "retake" && c.start === 0 && c.end === 3)).toBe(true);
+    const out = editedSegments(segs, p.keep);
+    expect(out.map((s) => s.text)).toEqual(["So the main thing is speed."]);
+  });
+
+  it("cuts setup talk at the start", () => {
+    const segs = [seg([[1, 1.3, "Can"], [1.4, 1.6, "you"], [1.7, 2, "hear"], [2.1, 2.4, "me?"]]), seg([[5, 5.4, "Welcome"], [5.5, 5.9, "back."]])];
+    const p = planCuts(segs, 7);
+    expect(p.cuts.some((c) => c.reason === "setup")).toBe(true);
+    expect(p.keep[0]!.start).toBeCloseTo(4.75);
+  });
+
+  it("maps source times to edited times", () => {
+    const keep = [{ start: 1, end: 3 }, { start: 5, end: 6 }];
+    expect(toEdited(keep, 2)).toBe(1);
+    expect(toEdited(keep, 4)).toBe(2);
+    expect(toEdited(keep, 5.5)).toBe(2.5);
+  });
+});

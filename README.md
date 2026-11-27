@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-FFA800" alt="MIT license"></a>
-  <img src="https://img.shields.io/badge/price-free-FFA800" alt="Free">
+  <img src="https://img.shields.io/badge/price-free-2ea44f" alt="Free">
   <a href="#use-editin-live-from-claude-cursor-or-another-ai-agent-mcp"><img src="https://img.shields.io/badge/MCP-server-111111" alt="MCP server"></a>
   <img src="https://img.shields.io/badge/runs-locally-111111" alt="Runs locally">
 </p>

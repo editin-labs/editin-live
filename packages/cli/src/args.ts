@@ -19,6 +19,7 @@ export type ClipFlags = {
 
 export type Command =
   | { cmd: "clip"; url: string; flags: ClipFlags }
+  | { cmd: "edit"; input: string; flags: ClipFlags; cut: { maxPause?: number; fillers: boolean; retakes: boolean; chapters: boolean } }
   | { cmd: "render"; workDir: string; targets: string[]; flags: ClipFlags }
   | { cmd: "mcp" }
   | { cmd: "doctor" }
@@ -34,6 +35,7 @@ const ASPECTS = ["9:16", "1:1", "16:9"] as const;
 export const HELP = `editin-live: paste a live stream or video link, get short vertical clips with captions.
 
 Usage
+  editin-live edit <link|file> [options]      A talk to camera in, an edited video out
   editin-live <url> [options]                 Find the best moments, then render the ones you pick
   editin-live render <workDir> <n|id...>      Render moments from a saved job
   editin-live ui [--port 4317]                Open the local web page
@@ -42,6 +44,10 @@ Usage
 
 Options
   --out <dir>          Output folder (default ./editin-live-out/<slug>)
+  --max-pause <s>      edit: make silences longer than this shorter (default 0.7)
+  --no-fillers         edit: keep "um" and "uh"
+  --no-retakes         edit: keep retakes (a sentence said again)
+  --no-chapters        edit: no chapters or title (no model call)
   --auto               Render each moment when it is found; do not ask
   --max <n>            Stop after n moments
   --rewind <s>         Live: seconds of the recent past to read first (default 900)
@@ -89,6 +95,10 @@ export function parseCli(argv: string[]): Command {
         version: { type: "boolean", short: "v" },
         port: { type: "string" },
         "no-open": { type: "boolean" },
+        "max-pause": { type: "string" },
+        "no-fillers": { type: "boolean" },
+        "no-retakes": { type: "boolean" },
+        "no-chapters": { type: "boolean" },
       },
     });
   } catch (e) {
@@ -130,6 +140,12 @@ export function parseCli(argv: string[]): Command {
     return { cmd: "ui", port, open: !v["no-open"] };
   }
   if (first === "help") return { cmd: "help" };
+  if (first === "edit") {
+    const [input, ...more] = rest;
+    if (!input || more.length) throw new UsageError("Usage: editin-live edit <link or file> [options]");
+    const maxPause = num("max-pause", v["max-pause"]);
+    return { cmd: "edit", input, flags, cut: { maxPause, fillers: !v["no-fillers"], retakes: !v["no-retakes"], chapters: !v["no-chapters"] } };
+  }
   if (first === "render") {
     const [workDir, ...targets] = rest;
     if (!workDir || targets.length === 0) throw new UsageError("Usage: editin-live render <workDir> <n|momentId...>");

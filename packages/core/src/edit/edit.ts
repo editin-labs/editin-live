@@ -1,0 +1,209 @@
+// edit(): a talk to camera in, an edited video out.
+// Steps: get the video, transcribe it, plan the cuts (rules, no AI), write chapters (one model call), render.
+
+import { mkdir, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { basename, extname, join, resolve } from "node:path";
+import { run } from "../ingest/proc.js";
+import { ytdlpBaseArgs } from "../ingest/ytdlp.js";
+import { bin, probeMedia, RenderError, ffmpegError } from "../render/tools.js";
+import { slugify } from "../render/render.js";
+import type { Llm, Segment, Transcriber } from "../types.js";
+import { cutSummary, editedSegments, planCuts, toEdited, type CutOptions, type CutPlan } from "./cuts.js";
+
+export type Chapter = { start: number; title: string };
+
+export type EditOptions = CutOptions & {
+  /** The output folder. */
+  outDir: string;
+  transcriber: Transcriber;
+  /** For chapters and the title. Without it, the edit has no chapters. */
+  llm?: Llm | null;
+  language?: string;
+  /** Seconds of audio in each transcription piece. Default 300. */
+  chunkSeconds?: number;
+  onStatus?: (message: string) => void;
+  signal?: AbortSignal;
+};
+
+export type EditResult = {
+  title: string;
+  mp4: string;
+  srt: string;
+  chapters: Chapter[];
+  chaptersFile: string | null;
+  planFile: string;
+  plan: CutPlan;
+  /** Seconds that each step took. */
+  timings: Record<string, number>;
+};
+
+const now = () => performance.now();
+
+/** A local file path, or null for a link. */
+function asFile(input: string): string | null {
+  if (/^https?:\/\//i.test(input)) return null;
+  const p = input.startsWith("file://") ? new URL(input).pathname : input;
+  return resolve(p);
+}
+
+/** Downloads the video of a link (up to 1080p) into the folder. Returns the file and the title. */
+async function download(url: string, dir: string, signal?: AbortSignal): Promise<{ path: string; title: string }> {
+  const out = join(dir, "source.%(ext)s");
+  const r = await run(bin.ytdlp, [...ytdlpBaseArgs(), "-f", "bv*[height<=1080][ext=mp4]+ba[ext=m4a]/b[height<=1080][ext=mp4]/bv*[height<=1080]+ba/b", "--merge-output-format", "mp4", "--no-part", "--print", "after_move:%(title)s\t%(filepath)s", "-o", out, url], { signal });
+  const line = r.stdout.trim().split("\n").pop() ?? "";
+  const [title, path] = line.split("\t");
+  if (r.code !== 0 || !path || !existsSync(path)) throw new RenderError(`Could not download the video: ${r.stderr.trim().split("\n").pop() ?? "unknown error"}`, "download");
+  return { path, title: title || "video" };
+}
+
+/** Transcribes a local media file in pieces. */
+async function transcribe(file: string, duration: number, opts: EditOptions, dir: string): Promise<Segment[]> {
+  const size = opts.chunkSeconds ?? 300;
+  const all: Segment[] = [];
+  for (let at = 0; at < duration; at += size) {
+    const len = Math.min(size, duration - at);
+    const wav = join(dir, `audio-${Math.round(at)}.wav`);
+    const r = await run(bin.ffmpeg, ["-hide_banner", "-loglevel", "error", "-y", "-ss", String(at), "-t", String(len), "-i", file, "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", wav], { signal: opts.signal });
+    if (r.code !== 0) throw new RenderError(`Could not read the audio: ${ffmpegError(r.stderr)}`, "input");
+    opts.onStatus?.(`Transcribing ${fmt(at)} to ${fmt(at + len)} of ${fmt(duration)}`);
+    const segs = await opts.transcriber.transcribe({ path: wav, offset: at, duration: len }, { language: opts.language, signal: opts.signal });
+    all.push(...segs);
+  }
+  return all;
+}
+
+/** "m:ss" or "h:mm:ss". */
+export function fmt(sec: number): string {
+  const s = Math.max(0, Math.round(sec));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const ss = String(s % 60).padStart(2, "0");
+  return h ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
+}
+
+const CHAPTER_SYSTEM = `You edit videos of people who talk to a camera. You get the transcript of an edited video, with times in seconds.
+Give a short, clear title for the video, and chapters for YouTube.
+Rules: the first chapter starts at 0. A chapter is at least 30 seconds long. Use 3 to 12 chapters for a long video, fewer for a short one.
+Chapter titles are 2 to 6 words, plain and specific, in sentence case. No numbering, no emoji.`;
+
+/** One model call: the title and the chapters, in edited times. */
+export async function writeChapters(llm: Llm, segments: Segment[], duration: number, signal?: AbortSignal): Promise<{ title: string; chapters: Chapter[] }> {
+  let lines = segments.map((s) => `[${Math.round(s.start)}] ${s.text}`).join("\n");
+  if (lines.length > 60000) {
+    // A very long transcript: keep every n-th line, so the model still sees all parts.
+    const step = Math.ceil(lines.length / 60000);
+    lines = segments.filter((_, i) => i % step === 0).map((s) => `[${Math.round(s.start)}] ${s.text}`).join("\n");
+  }
+  const schema = { type: "object", properties: { title: { type: "string" }, chapters: { type: "array", items: { type: "object", properties: { start: { type: "number" }, title: { type: "string" } }, required: ["start", "title"], additionalProperties: false } } }, required: ["title", "chapters"], additionalProperties: false };
+  const { data } = await llm.json<{ title: string; chapters: Chapter[] }>({ system: CHAPTER_SYSTEM, user: `Length: ${Math.round(duration)} s\n<transcript>\n${lines.replace(/[<>]/g, "")}\n</transcript>`, schema, maxTokens: 4000, signal });
+  const chapters = data.chapters
+    .filter((c) => Number.isFinite(c.start) && c.start >= 0 && c.start < duration - 10 && c.title.trim())
+    .sort((a, b) => a.start - b.start)
+    .filter((c, i, arr) => i === 0 || c.start - arr[i - 1]!.start >= 20);
+  if (chapters.length) chapters[0]!.start = 0;
+  return { title: data.title.trim(), chapters: chapters.map((c) => ({ start: Math.round(c.start), title: c.title.trim() })) };
+}
+
+/** An SRT file of the edited video. */
+export function srtOf(segments: Segment[]): string {
+  const t = (sec: number) => {
+    const ms = Math.max(0, Math.round(sec * 1000));
+    const h = Math.floor(ms / 3600000), m = Math.floor((ms % 3600000) / 60000), s = Math.floor((ms % 60000) / 1000);
+    return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")},${String(ms % 1000).padStart(3, "0")}`;
+  };
+  return segments.map((s, i) => `${i + 1}\n${t(s.start)} --> ${t(Math.max(s.end, s.start + 0.5))}\n${s.text}\n`).join("\n");
+}
+
+/** Renders the kept parts into one video, at the size and format of the source. */
+export async function renderCut(file: string, keep: { start: number; end: number }[], out: string, dir: string, signal?: AbortSignal): Promise<void> {
+  const expr = keep.map((r) => `between(t,${r.start.toFixed(3)},${r.end.toFixed(3)})`).join("+");
+  const graph = `[0:v]select='${expr}',setpts=N/FRAME_RATE/TB[v];[0:a]aselect='${expr}',asetpts=N/SR/TB[a]`;
+  const script = join(dir, "cut.filter");
+  await writeFile(script, graph);
+  const r = await run(bin.ffmpeg, ["-hide_banner", "-loglevel", "error", "-y", "-i", file, "-/filter_complex", script, "-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", out], { signal });
+  if (r.code !== 0) throw new RenderError(`Could not render the edit: ${ffmpegError(r.stderr)}`, "render");
+}
+
+/** A talk to camera in (a link or a file), an edited video out. */
+export async function edit(input: string, opts: EditOptions): Promise<EditResult> {
+  const timings: Record<string, number> = {};
+  let t0 = now();
+  const work = join(opts.outDir, ".work");
+  await mkdir(work, { recursive: true });
+
+  // 1. The video.
+  let file = asFile(input);
+  let title = file ? basename(file, extname(file)) : "video";
+  if (file) {
+    if (!existsSync(file)) throw new RenderError(`There is no file at ${file}`, "input");
+  } else {
+    opts.onStatus?.("Downloading the video");
+    const got = await download(input, work, opts.signal);
+    file = got.path;
+    title = got.title;
+  }
+  const info = await probeMedia(file, opts.signal);
+  if (!info.hasAudio) throw new RenderError("The video has no sound, so there is nothing to edit by speech.", "input");
+  timings.get = (now() - t0) / 1000;
+
+  // 2. The words and their times.
+  t0 = now();
+  const segments = await transcribe(file, info.duration, opts, work);
+  timings.transcribe = (now() - t0) / 1000;
+
+  // 3. The cuts (no AI).
+  t0 = now();
+  const plan = planCuts(segments, info.duration, opts);
+  const edited = editedSegments(segments, plan.keep);
+  timings.plan = (now() - t0) / 1000;
+  const sum = cutSummary(plan);
+  opts.onStatus?.(`Cuts: ${Object.entries(sum).map(([k, v]) => `${v.count} ${k} (${Math.round(v.seconds)} s)`).join(", ") || "none"}`);
+
+  // 4. Chapters and the title (one model call).
+  let chapters: Chapter[] = [];
+  if (opts.llm) {
+    t0 = now();
+    opts.onStatus?.("Writing the chapters");
+    try {
+      const got = await writeChapters(opts.llm, edited, plan.editedDuration, opts.signal);
+      chapters = got.chapters;
+      if (got.title) title = got.title;
+    } catch (e) {
+      opts.onStatus?.(`No chapters: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    timings.chapters = (now() - t0) / 1000;
+  }
+
+  // 5. The edited video and its files.
+  t0 = now();
+  opts.onStatus?.(`Rendering ${fmt(plan.editedDuration)} of video`);
+  const slug = slugify(title) || "edit";
+  const mp4 = join(opts.outDir, `${slug}.mp4`);
+  await renderCut(file, plan.keep, mp4, work, opts.signal);
+  timings.render = (now() - t0) / 1000;
+
+  const srt = join(opts.outDir, `${slug}.srt`);
+  await writeFile(srt, srtOf(edited));
+  let chaptersFile: string | null = null;
+  if (chapters.length) {
+    chaptersFile = join(opts.outDir, `${slug}.chapters.txt`);
+    await writeFile(chaptersFile, chapters.map((c) => `${fmt(c.start)} ${c.title}`).join("\n") + "\n");
+  }
+  const planFile = join(opts.outDir, "edit.json");
+  await writeFile(planFile, JSON.stringify({ version: 1, input, title, sourceDuration: plan.sourceDuration, editedDuration: plan.editedDuration, summary: sum, chapters, keep: plan.keep, cuts: plan.cuts, chaptersInSource: chapters.map((c) => ({ ...c, sourceStart: sourceTime(plan.keep, c.start) })) }, null, 2));
+  return { title, mp4, srt, chapters, chaptersFile, planFile, plan, timings };
+}
+
+/** The source time of an edited time (the reverse of toEdited). */
+export function sourceTime(keep: { start: number; end: number }[], t: number): number {
+  let acc = 0;
+  for (const r of keep) {
+    const len = r.end - r.start;
+    if (t <= acc + len) return r.start + (t - acc);
+    acc += len;
+  }
+  return keep[keep.length - 1]?.end ?? 0;
+}
+
+export { toEdited };

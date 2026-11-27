@@ -311,6 +311,34 @@ function version(): string {
   }
 }
 
+/** editin-live edit: a talk to camera in, an edited video out. */
+async function editCommand(input: string, flags: ClipFlags, cut: { maxPause?: number; fillers: boolean; retakes: boolean; chapters: boolean }): Promise<number> {
+  const { edit, formatTime } = await import("@editin/live-core");
+  const { transcriber, llm } = engines(flags);
+  const outDir = resolve(flags.out ?? join("editin-live-out", slugFor(input) + "-edit"));
+  const started = performance.now();
+  const secs = () => ((performance.now() - started) / 1000).toFixed(1);
+  err.write(pe.dim(`editin-live edit  ·  ${transcriber.name}${cut.chapters ? ` + ${llm.name}` : ""}\n`));
+  try {
+    const r = await edit(input, {
+      outDir, transcriber, llm: cut.chapters ? llm : null, language: flags.language,
+      maxPause: cut.maxPause, fillers: cut.fillers, retakes: cut.retakes,
+      onStatus: (m) => err.write(pe.dim(`[${secs()} s] ${m}\n`)),
+    });
+    const p = r.plan;
+    const saved = p.sourceDuration - p.editedDuration;
+    out.write(`\n${po.bold(r.title)}\n`);
+    out.write(`${formatTime(p.sourceDuration)} raw  →  ${formatTime(p.editedDuration)} edited  (${Math.round((saved / p.sourceDuration) * 100)}% cut, ${p.cuts.length} cuts)\n`);
+    if (r.chapters.length) out.write("\nChapters\n" + r.chapters.map((c) => `  ${formatTime(c.start).padStart(5)}  ${c.title}`).join("\n") + "\n");
+    out.write(`\n  ${showPath(r.mp4)}\n  ${showPath(r.srt)}\n${r.chaptersFile ? `  ${showPath(r.chaptersFile)}\n` : ""}  ${showPath(r.planFile)}\n`);
+    out.write(pe.dim(`\nDone in ${secs()} s.  ` + Object.entries(r.timings).map(([k, v]) => `${k} ${v.toFixed(1)} s`).join(" · ") + "\n"));
+    return 0;
+  } catch (e) {
+    err.write(`\n${e instanceof Error ? e.message : String(e)}\n`);
+    return 1;
+  }
+}
+
 export async function main(argv = process.argv.slice(2)): Promise<number> {
   loadDotEnv();
   const cmd = parseCli(argv);
@@ -334,6 +362,8 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
       return renderCommand(cmd.workDir, cmd.targets, cmd.flags);
     case "clip":
       return clipCommand(cmd.url, cmd.flags);
+    case "edit":
+      return editCommand(cmd.input, cmd.flags, cmd.cut);
   }
 }
 
