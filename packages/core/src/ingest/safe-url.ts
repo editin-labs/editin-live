@@ -25,7 +25,7 @@ function v4Parts(ip: string): number[] | null {
   return parts.every((n) => n <= 255) ? parts : null;
 }
 
-function blockedV4([a, b]: number[]): boolean {
+function blockedV4([a, b, c]: number[]): boolean {
   return (
     a === 0 || // 0.0.0.0/8
     a === 10 || // 10/8
@@ -34,7 +34,11 @@ function blockedV4([a, b]: number[]): boolean {
     (a === 172 && b! >= 16 && b! <= 31) || // 172.16/12
     (a === 192 && b === 168) || // 192.168/16
     (a === 100 && b! >= 64 && b! <= 127) || // CGNAT 100.64/10
-    a! >= 224 // multicast and reserved
+    (a === 192 && b === 0 && (c === 0 || c === 2)) || // 192.0.0/24 (IETF) and TEST-NET-1
+    (a === 198 && (b === 18 || b === 19)) || // 198.18/15 (benchmark)
+    (a === 198 && b === 51 && c === 100) || // TEST-NET-2
+    (a === 203 && b === 0 && c === 113) || // TEST-NET-3
+    a! >= 224 // multicast, 240/4 and 255.255.255.255
   );
 }
 
@@ -64,8 +68,15 @@ function blockedV6(w: number[]): boolean {
   if (zero(0, 8)) return true; // ::
   if (zero(0, 7) && w[7] === 1) return true; // ::1
   if (zero(0, 5) && w[5] === 0xffff) return v4(w[6]!, w[7]!); // ::ffff:a.b.c.d
+  if (zero(0, 4) && w[4] === 0xffff && w[5] === 0) return v4(w[6]!, w[7]!); // SIIT ::ffff:0:a.b.c.d
   if (zero(0, 6)) return v4(w[6]!, w[7]!); // ::a.b.c.d
   if (w[0] === 0x64 && w[1] === 0xff9b && zero(2, 6)) return v4(w[6]!, w[7]!); // NAT64
+  if (w[0] === 0x64 && w[1] === 0xff9b && w[2] === 1) {
+    // Local NAT64 64:ff9b:1::/48. The IPv4 address can be in bits 48-87 (RFC 6052) or in the last
+    // 32 bits. Check both places.
+    const rfc6052 = blockedV4([w[3]! >> 8, w[3]! & 255, w[4]! & 255, w[5]! >> 8]);
+    return rfc6052 || v4(w[6]!, w[7]!);
+  }
   if (w[0] === 0x2002) return v4(w[1]!, w[2]!); // 6to4
   const first = w[0]!;
   return (
