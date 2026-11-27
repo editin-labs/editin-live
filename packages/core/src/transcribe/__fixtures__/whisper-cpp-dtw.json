@@ -20,7 +20,7 @@
 		"ftype": 1
 	},
 	"params": {
-		"model": "/Users/sambowen-hughes/.editin-live/models/ggml-base.en.bin",
+		"model": "/tmp/ggml-base.en.bin",
 		"language": "en",
 		"translate": false
 	},
