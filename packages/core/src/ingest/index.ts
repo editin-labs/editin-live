@@ -12,3 +12,4 @@ export { MissingBinaryError } from "./proc.js";
 export { parseM3u8, rewindPlan, type HlsMediaPlaylist } from "./hls.js";
 export { wavSeconds, writeWav, BYTES_PER_SECOND, SAMPLE_RATE } from "./wav.js";
 export { ytdlpBaseArgs, hasDeno } from "./ytdlp.js";
+export { checkUrl, safeFetch, isBlockedAddress, UnsafeUrlError, FFMPEG_NET_PROTOCOLS, type CheckUrlOptions } from "./safe-url.js";

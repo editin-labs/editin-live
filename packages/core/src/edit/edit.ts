@@ -6,6 +6,7 @@ import { existsSync } from "node:fs";
 import { basename, dirname, extname, join, resolve } from "node:path";
 import { run } from "../ingest/proc.js";
 import { ytdlpBaseArgs } from "../ingest/ytdlp.js";
+import { checkUrl } from "../ingest/safe-url.js";
 import { bin, probeMedia, RenderError, ffmpegError } from "../render/tools.js";
 import { pickEngine, slugify } from "../render/render.js";
 import { buildAss, groupWords as captionLines, timeLines, type GroupOptions } from "../render/captions.js";
@@ -298,6 +299,7 @@ export async function edit(input: string, opts: EditOptions): Promise<EditResult
   if (file) {
     if (!existsSync(file)) throw new RenderError(`There is no file at ${file}`, "input");
   } else {
+    await checkUrl(input);
     opts.onStatus?.("Downloading the video");
     const got = await download(input, work, opts.signal);
     file = got.path;

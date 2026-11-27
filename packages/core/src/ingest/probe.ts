@@ -3,6 +3,7 @@ import type { Source } from "../types.js";
 import { rememberInfo } from "./info-cache.js";
 import { lastErrorLine, run } from "./proc.js";
 import { ytdlpBaseArgs } from "./ytdlp.js";
+import { checkUrl, UnsafeUrlError } from "./safe-url.js";
 
 /** An error for a link that yt-dlp cannot read. `reason` tells the cause. */
 export class ProbeError extends Error {
@@ -82,6 +83,12 @@ export async function probe(url: string, opts: { signal?: AbortSignal } = {}): P
   const trimmed = url.trim();
   if (!/^https?:\/\//i.test(trimmed)) {
     throw new ProbeError(`This is not a link: "${url}". Paste a full URL that starts with https://`, "bad-link");
+  }
+  try {
+    await checkUrl(trimmed);
+  } catch (e) {
+    if (e instanceof UnsafeUrlError) throw new ProbeError(e.message, "bad-link");
+    throw e;
   }
   const r = await run("yt-dlp", [...ytdlpBaseArgs(), "-J", "--no-playlist", "--skip-download", trimmed], { signal: opts.signal });
   if (r.code !== 0) throw probeErrorFrom(trimmed, r.stderr);

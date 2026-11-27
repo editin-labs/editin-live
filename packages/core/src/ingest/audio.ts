@@ -19,6 +19,7 @@ import { probeErrorFrom } from "./probe.js";
 import { abortError, lastErrorLine, MissingBinaryError, run, sleep, startProcess, stopProcess } from "./proc.js";
 import { BYTES_PER_SECOND, wavSeconds, writeWav } from "./wav.js";
 import { ytdlpBaseArgs } from "./ytdlp.js";
+import { checkUrl, safeFetch, FFMPEG_NET_PROTOCOLS, UnsafeUrlError } from "./safe-url.js";
 
 export type VodAudioOptions = {
   /** The job folder. Chunks go in a temp folder inside it, which is deleted at the end. */
@@ -334,6 +335,8 @@ async function* liveGenerator(source: Source, opts: LiveAudioOptions, info: Live
         if (first) note("The stream is not live now.");
         break;
       }
+      // The site gives the stream link: it gets the same check as the page link.
+      await checkUrl(sel.url);
 
       const args = [...FFMPEG_BASE, ...headerArgs(sel.headers), "-rw_timeout", "30000000"];
       if (first) {
@@ -341,11 +344,11 @@ async function* liveGenerator(source: Source, opts: LiveAudioOptions, info: Live
         if (sel.protocol?.startsWith("m3u8") && rewind > 0) {
           try {
             let plUrl = sel.url;
-            let res = await fetch(plUrl, { headers: sel.headers, signal });
+            let res = await safeFetch(plUrl, { headers: sel.headers, signal });
             let pl = parseM3u8(await res.text(), plUrl);
             if (pl.master && pl.variants[0]) {
               plUrl = pl.variants[0];
-              res = await fetch(plUrl, { headers: sel.headers, signal });
+              res = await safeFetch(plUrl, { headers: sel.headers, signal });
               pl = parseM3u8(await res.text(), plUrl);
               sel.url = plUrl;
             }
@@ -356,6 +359,7 @@ async function* liveGenerator(source: Source, opts: LiveAudioOptions, info: Live
             started = true;
           } catch (e) {
             if (signal?.aborted) throw abortError(signal);
+            if (e instanceof UnsafeUrlError) throw e;
             note(`Could not read the playlist for the rewind (${(e as Error).message}). Starting from now.`);
           }
         }
@@ -376,7 +380,8 @@ async function* liveGenerator(source: Source, opts: LiveAudioOptions, info: Live
           note(`The stream reader stopped; restarted after a gap of ${Math.round(gap)} s.`);
         }
       }
-      args.push("-i", sel.url, "-vn", "-ac", "1", "-ar", "16000", "-f", "s16le", "pipe:1");
+      // ffmpeg reads only network protocols here: a playlist cannot point it at a local file.
+      args.push(...FFMPEG_NET_PROTOCOLS, "-i", sel.url, "-vn", "-ac", "1", "-ar", "16000", "-f", "s16le", "pipe:1");
       first = false;
 
       // Read ffmpeg's output eagerly, so a slow caller does not stall the stream.

@@ -9,7 +9,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { JobManager, type JobState } from "./jobs.js";
-import { edit, findLook, liveEdit, mergeLooks, pickLlm, pickTranscriber, sendToEditin, type EditResult } from "@editin/live-core";
+import { checkUrl, edit, findLook, liveEdit, mergeLooks, pickLlm, pickTranscriber, sendToEditin, type EditResult } from "@editin/live-core";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -100,12 +100,15 @@ export function createMcpServer(jobs = new JobManager()): McpServer {
     },
     async ({ input, max_pause, captions, caption_style, highlight_color, zoom, chapters, language, wait_seconds }) => {
       try {
+        const isLink = /^https?:\/\//i.test(input);
+        // A link from an agent must not point at this computer or a private network.
+        if (isLink) await checkUrl(input);
         const id = randomUUID().slice(0, 8);
         const outDir = join(process.env.EDITIN_LIVE_HOME ?? join(homedir(), ".editin-live"), "edits", id);
         const entry = { status: "running" as "running" | "done" | "failed", input, log: [] as string[], result: undefined as EditResult | undefined, error: undefined as string | undefined, done: Promise.resolve(), stop: new AbortController(), live: null as { recorded: number; transcribed: number } | null, captions: captions !== false && caption_style !== "none" };
         const common = { outDir, transcriber: pickTranscriber(process.env), llm: chapters === false ? null : pickLlm(process.env), maxPause: max_pause, captions, language, onStatus: (m: string) => entry.log.push(m),
           look: mergeLooks(findLook(), { captions: { style: caption_style, highlight: highlight_color }, zoom }) };
-        const job = /^https?:\/\//i.test(input) ? liveEdit(input, { ...common, stop: entry.stop.signal, onLive: (l) => (entry.live = l) }) : edit(input, common);
+        const job = isLink ? liveEdit(input, { ...common, stop: entry.stop.signal, onLive: (l) => (entry.live = l) }) : edit(input, common);
         entry.done = job
           .then((r) => { entry.result = r; entry.status = "done"; })
           .catch((e: unknown) => { entry.error = e instanceof Error ? e.message : String(e); entry.status = "failed"; });

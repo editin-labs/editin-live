@@ -102,4 +102,10 @@ describe("mcp server", () => {
     const { call } = await connect(fakeDeps(vod));
     await expect(call("list_moments", { job_id: "nope" })).rejects.toThrow(/No job/);
   });
+
+  it("refuses an edit_video link to this computer or a private network", async () => {
+    const { call } = await connect(fakeDeps(vod));
+    await expect(call("edit_video", { input: "http://169.254.169.254/latest/meta-data/", wait_seconds: 0 })).rejects.toThrow(/private network/);
+    await expect(call("edit_video", { input: "http://127.0.0.1:8080/x.m3u8", wait_seconds: 0 })).rejects.toThrow(/private network/);
+  });
 });

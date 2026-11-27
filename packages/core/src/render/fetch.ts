@@ -16,6 +16,7 @@ import { join } from "node:path";
 import { lastErrorLine, run } from "../ingest/proc.js";
 import type { Source } from "../types.js";
 import { RenderError, bin, ytdlpBaseArgs } from "./tools.js";
+import { checkUrl } from "../ingest/safe-url.js";
 
 /** HLS H.264 first (fast to fetch and to decode), then H.264, then any codec. All up to 1080p. */
 export const FORMAT = [
@@ -78,6 +79,8 @@ export async function directMedia(source: Source, signal?: AbortSignal): Promise
   if (formats.some((f) => !f.url || f.protocol?.includes("dash") || f.protocol === "f4m")) {
     throw new RenderError("This site gives no direct media URL that ffmpeg can read.", "download");
   }
+  // The site gives the media links: they get the same check as the page link.
+  for (const f of formats) await checkUrl(f.url!);
   const videoIndex = formats.findIndex((f) => has(f.vcodec) || (f.width ?? 0) > 0);
   if (videoIndex < 0) throw new RenderError("This source has no video stream.", "input");
   const ai = formats.findIndex((f, i) => has(f.acodec) && (i !== videoIndex || formats.length === 1));

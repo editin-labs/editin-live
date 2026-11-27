@@ -8,6 +8,7 @@ import { join } from "node:path";
 import type { ChildProcess } from "node:child_process";
 import { run, startProcess, sleep } from "../ingest/proc.js";
 import { ytdlpBaseArgs } from "../ingest/ytdlp.js";
+import { checkUrl, safeFetch, FFMPEG_NET_PROTOCOLS, UnsafeUrlError } from "../ingest/safe-url.js";
 import { parseM3u8, rewindPlan } from "../ingest/hls.js";
 import { bin, RenderError, ffmpegError } from "../render/tools.js";
 import type { Segment } from "../types.js";
@@ -57,6 +58,7 @@ function trackProgress(child: ChildProcess, onTime: (sec: number) => void): void
 /** Edits a live stream while it runs. A link that is not live now gets the normal edit. */
 export async function liveEdit(url: string, opts: LiveEditOptions): Promise<EditResult> {
   const status = (m: string) => opts.onStatus?.(m);
+  await checkUrl(url);
   const r = await run(bin.ytdlp, [...ytdlpBaseArgs(), "-J", url], { signal: opts.signal });
   if (r.code !== 0) throw new RenderError(`Could not read the link: ${r.stderr.trim().split("\n").pop() ?? "unknown error"}`, "input");
   const info = JSON.parse(r.stdout) as Info;
@@ -67,6 +69,8 @@ export async function liveEdit(url: string, opts: LiveEditOptions): Promise<Edit
   }
   const fmtSel = pickFormat(info.formats ?? []);
   if (!fmtSel?.url) throw new RenderError("This live stream has no HLS format that editin-live can record.", "input");
+  // The site gives the stream link: it gets the same check as the page link.
+  await checkUrl(fmtSel.url);
 
   const work = join(opts.outDir, ".work");
   await mkdir(work, { recursive: true });
@@ -76,24 +80,28 @@ export async function liveEdit(url: string, opts: LiveEditOptions): Promise<Edit
   let plUrl = fmtSel.url;
   let startIndex: number | null = null;
   try {
-    let res = await fetch(plUrl, { headers: fmtSel.http_headers, signal: opts.signal });
+    let res = await safeFetch(plUrl, { headers: fmtSel.http_headers, signal: opts.signal });
     let pl = parseM3u8(await res.text(), plUrl);
     if (pl.master && pl.variants[0]) {
-      plUrl = pl.variants[0];
-      res = await fetch(plUrl, { headers: fmtSel.http_headers, signal: opts.signal });
-      pl = parseM3u8(await res.text(), plUrl);
+      // A variant link that fails the check stops here, so ffmpeg does not get it.
+      const variant = pl.variants[0];
+      res = await safeFetch(variant, { headers: fmtSel.http_headers, signal: opts.signal });
+      pl = parseM3u8(await res.text(), variant);
+      plUrl = variant;
     }
     const plan = rewindPlan(pl, opts.rewind ?? 1e9);
     startIndex = plan.liveStartIndex;
     status(plan.seconds > 30 ? `Live. Reading the last ${fmt(plan.seconds)} of the stream, then following it.` : "Live. This stream keeps no past, so the edit starts from now.");
-  } catch {
+  } catch (e) {
+    if (e instanceof UnsafeUrlError) throw e;
     status("Live. Could not read the stream's past, so the edit starts from now.");
   }
 
   // The recorder: copy the stream into one growing MPEG-TS file.
   const args = ["-hide_banner", "-loglevel", "error", "-nostdin", "-y", ...headerArgs(fmtSel.http_headers), "-rw_timeout", "30000000"];
   if (startIndex !== null) args.push("-live_start_index", String(startIndex));
-  args.push("-i", plUrl, "-map", "0", "-c", "copy", "-f", "mpegts", "-progress", "pipe:1", "-nostats", raw);
+  // ffmpeg reads only network protocols here: a playlist cannot point it at a local file.
+  args.push(...FFMPEG_NET_PROTOCOLS, "-i", plUrl, "-map", "0", "-c", "copy", "-f", "mpegts", "-progress", "pipe:1", "-nostats", raw);
   const rec = startProcess(bin.ffmpeg, args, { signal: opts.signal });
   let recorded = 0;
   let ended = false;

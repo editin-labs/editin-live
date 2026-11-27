@@ -26,6 +26,7 @@ import type {
   WatchFn,
   WatchOptions,
 } from "@editin/live-core";
+import { checkUrl } from "@editin/live-core";
 import { fakeRenderMoment, fakeWatch } from "./server/fake.js";
 
 /** The engine that the server calls. The CLI can pass its own; else the server loads @editin/live-core. */
@@ -137,6 +138,12 @@ export async function startUiServer(options: UiServerOptions = {}): Promise<UiSe
     const body = await readJson(req);
     const link = normalizeLink(typeof body?.url === "string" ? body.url : "");
     if (!link) return sendJson(res, 400, { error: "Enter a full link that starts with https://" });
+    // A link must not point at this computer or a private network.
+    try {
+      await checkUrl(link);
+    } catch (error) {
+      return sendJson(res, 400, { error: messageOf(error) });
+    }
     const opts = (body?.options ?? {}) as JobOptions;
 
     let engine: UiEngine;

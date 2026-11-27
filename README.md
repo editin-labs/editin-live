@@ -339,6 +339,9 @@ No. On a Mac with Apple Silicon, whisper.cpp uses the GPU on its own. On other c
 **Why does it miss some "um"s?**
 Local Whisper often leaves filler words out of the transcript. Use `--transcriber deepgram` to catch more of them.
 
+**Can it read a stream on my own network?**
+Not by default. editin-live does not read links to this computer or to a private network (for example 127.0.0.1, 192.168.x.x or 169.254.169.254), so a link from an agent or a web page cannot reach your local services. To edit a stream on your own network, set `EDITIN_LIVE_ALLOW_PRIVATE_LINKS=1`. Local files work as usual.
+
 **Can I use it in my own app?**
 Yes. The engine is the package `@editin/live-core` in `packages/core`. Call `liveEdit(url, options)` for a stream, or `edit(input, options)` for a recording.
 
