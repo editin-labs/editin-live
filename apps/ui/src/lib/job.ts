@@ -47,9 +47,25 @@ type Action =
   | { type: "dismissWarning" }
   | { type: "clip"; momentId: string; clip: ClipState };
 
+/**
+ * The token of the local server. The CLI opens the page with "?token=..." in the link.
+ * Each /api and /files request sends it, so another site cannot use the server.
+ */
+const token = new URLSearchParams(window.location.search).get("token") ?? "";
+
+/** Adds query values (and the token) to a path. */
+export function withQuery(path: string, values: Record<string, string> = {}): string {
+  const [base, query] = path.split("?");
+  const params = new URLSearchParams(query);
+  for (const [k, v] of Object.entries(values)) params.set(k, v);
+  if (token && !params.has("token")) params.set("token", token);
+  const text = params.toString();
+  return text ? `${base}?${text}` : base!;
+}
+
 export function fileUrl(jobId: string, path: string): string {
   const name = path.split(/[\\/]/).pop() ?? path;
-  return `/files/${jobId}/${encodeURIComponent(name)}`;
+  return withQuery(`/files/${jobId}/${encodeURIComponent(name)}`);
 }
 
 function reduce(view: JobView, action: Action): JobView {
@@ -111,7 +127,7 @@ function reduce(view: JobView, action: Action): JobView {
 async function postJson<T>(path: string, body: unknown): Promise<T> {
   let res: Response;
   try {
-    res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json", "X-Editin-Live-Token": token }, body: JSON.stringify(body) });
   } catch {
     throw new Error("The local server does not answer. Check that editin-live still runs in your terminal.");
   }
@@ -132,7 +148,7 @@ export function useJob() {
 
   const listen = useCallback((jobId: string) => {
     close();
-    const es = new EventSource(`/api/jobs/${jobId}/events`);
+    const es = new EventSource(withQuery(`/api/jobs/${jobId}/events`));
     source.current = es;
     es.onopen = () => dispatch({ type: "connection", reconnecting: false });
     es.onmessage = msg => {
@@ -189,14 +205,14 @@ export function useJob() {
       const jobId = view.jobId;
       dispatch({ type: "clip", momentId, clip: { status: "rendering" } });
       try {
-        const clip = await postJson<RenderedClip & { mp4Url?: string; srtUrl?: string }>(`/api/jobs/${jobId}/render`, {
+        const clip = await postJson<RenderedClip>(`/api/jobs/${jobId}/render`, {
           momentId,
           options: { aspect: "9:16", captions: true },
         });
         dispatch({
           type: "clip",
           momentId,
-          clip: { status: "done", clip, mp4Url: clip.mp4Url ?? fileUrl(jobId, clip.mp4), srtUrl: clip.srtUrl ?? fileUrl(jobId, clip.srt) },
+          clip: { status: "done", clip, mp4Url: fileUrl(jobId, clip.mp4), srtUrl: fileUrl(jobId, clip.srt) },
         });
       } catch (error) {
         dispatch({ type: "clip", momentId, clip: { status: "failed", error: (error as Error).message } });

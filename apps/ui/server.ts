@@ -5,12 +5,15 @@
 //   POST /api/jobs/:id/render      {momentId, options}  -> RenderedClip (+ mp4Url, srtUrl)
 //   POST /api/jobs/:id/stop                             -> {ok}
 //   GET  /files/:id/:name          the MP4 and SRT files (with Range support)
+// Each request must name this server in its Host header (127.0.0.1 or localhost and the port), so a
+// DNS rebinding page cannot use it. Each /api and /files request must also send the token of this
+// server: the "X-Editin-Live-Token" header, or "?token=" for EventSource and the video player.
 // EDITIN_LIVE_FAKE=1 uses a fake engine, so the page works before the real engine is ready.
 
 import { createReadStream, existsSync } from "node:fs";
 import { mkdir, readFile, stat } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { basename, extname, join, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type {
@@ -50,9 +53,15 @@ export type UiServerOptions = {
   engine?: UiEngine;
   /** Serve the built page from this folder. Default: dist/ next to this file. */
   staticDir?: string;
+  /** The token that /api and /files need. Default: EDITIN_LIVE_TOKEN, else a new random token. */
+  token?: string;
 };
 
-export type UiServer = { url: string; port: number; server: Server; close(): Promise<void> };
+/** `url` opens the page with the token in it. */
+export type UiServer = { url: string; port: number; token: string; server: Server; close(): Promise<void> };
+
+/** The header that carries the token. */
+export const TOKEN_HEADER = "x-editin-live-token";
 
 /** The job options that the page can send. */
 type JobOptions = { rewind?: number; window?: number; maxMoments?: number; language?: string };
@@ -86,6 +95,9 @@ export async function startUiServer(options: UiServerOptions = {}): Promise<UiSe
   const staticDir = resolve(options.staticDir ?? join(here, "dist"));
   const fake = options.fake ?? process.env.EDITIN_LIVE_FAKE === "1";
   const jobs = new Map<string, UiJob>();
+  const token = options.token || process.env.EDITIN_LIVE_TOKEN || randomBytes(24).toString("base64url");
+  // The Host values that this server accepts. They get the port when the server listens.
+  let allowedHosts = new Set<string>();
   let enginePromise: Promise<UiEngine> | null = null;
 
   const getEngine = (): Promise<UiEngine> => {
@@ -106,6 +118,16 @@ export async function startUiServer(options: UiServerOptions = {}): Promise<UiSe
     const url = new URL(req.url ?? "/", "http://localhost");
     const path = url.pathname;
     const method = req.method ?? "GET";
+
+    // DNS rebinding: a page on another site can point its own name at 127.0.0.1. Its requests then
+    // carry that name in the Host header, so refuse each Host that is not this server.
+    if (!allowedHosts.has((req.headers.host ?? "").toLowerCase())) return sendText(res, 403, "This server answers only on 127.0.0.1 and localhost.");
+
+    if (path.startsWith("/api/") || path.startsWith("/files/")) {
+      if (!hasToken(req, url, token)) {
+        return sendJson(res, 401, { error: "The token is missing or wrong. Open the page from the link that editin-live shows in the terminal." });
+      }
+    }
 
     if (path.startsWith("/api/")) {
       // A web page on another site must not start jobs on this computer.
@@ -311,11 +333,13 @@ export async function startUiServer(options: UiServerOptions = {}): Promise<UiSe
   });
   const address = server.address();
   const port = typeof address === "object" && address ? address.port : (options.port ?? 4317);
+  allowedHosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`, `[::1]:${port}`]);
   const shownHost = host === "0.0.0.0" || host === "::" ? "localhost" : host;
 
   return {
-    url: `http://${shownHost}:${port}`,
+    url: `http://${shownHost}:${port}/?token=${encodeURIComponent(token)}`,
     port,
+    token,
     server,
     close: () =>
       new Promise<void>(done => {
@@ -384,6 +408,15 @@ function sameOrigin(req: IncomingMessage): boolean {
   } catch {
     return false;
   }
+}
+
+/** True when the request sends the token, in the header or in "?token=". */
+export function hasToken(req: IncomingMessage, url: URL, token: string): boolean {
+  const header = req.headers[TOKEN_HEADER];
+  const sent = (typeof header === "string" ? header : undefined) ?? url.searchParams.get("token") ?? "";
+  const a = Buffer.from(sent);
+  const b = Buffer.from(token);
+  return a.length === b.length && timingSafeEqual(a, b);
 }
 
 function num(value: unknown): number | undefined {

@@ -9,7 +9,7 @@ import { Button } from "@/components/arc/button/button";
 import { TextShimmer } from "@/components/arc/text-shimmer/text-shimmer";
 import { motionTokens } from "@/components/arc/lib/motion-tokens";
 import { clock, linkAt, range, youtubeId } from "@/lib/format";
-import type { ClipState } from "@/lib/job";
+import { withQuery, type ClipState } from "@/lib/job";
 import styles from "./MomentCard.module.css";
 
 const EDITIN_CLIP_URL = "https://editin.app/?utm_source=editin-live&utm_medium=oss&utm_campaign=clip";
@@ -134,11 +134,11 @@ export function MomentCard({ moment, source, link, clip, onRender }: Props) {
               {Math.round(clip.clip.duration)} s, vertical 9:16, captions on
             </p>
             <div className={styles.downloads}>
-              <a className={`${styles.linkButton} ${styles.primary}`} href={`${clip.mp4Url}?download=1`} download>
+              <a className={`${styles.linkButton} ${styles.primary}`} href={withQuery(clip.mp4Url, { download: "1" })} download>
                 <Download size={16} strokeWidth={1.75} aria-hidden="true" />
                 Download MP4
               </a>
-              <a className={`${styles.linkButton} ${styles.secondary}`} href={`${clip.srtUrl}?download=1`} download>
+              <a className={`${styles.linkButton} ${styles.secondary}`} href={withQuery(clip.srtUrl, { download: "1" })} download>
                 Download SRT
               </a>
             </div>
