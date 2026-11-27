@@ -1,9 +1,9 @@
 // The editin-live MCP server (stdio). AI agents use it to turn a talk to camera (live or recorded) into an edited video.
 // Nothing here may write to stdout: stdout carries the MCP messages. Logs go to stderr.
 
-import { realpathSync } from "node:fs";
-import { resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { realpathSync, statSync } from "node:fs";
+import { delimiter, relative, resolve, sep } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
@@ -68,6 +68,37 @@ export function brandLook(env: Record<string, string | undefined> = process.env)
   return path ? loadLook(path) : null;
 }
 
+/**
+ * The real path of a local file that an agent gives to edit_video. The file must be inside one of
+ * the folders in EDITIN_LIVE_INPUT_DIRS (a list split by the OS path delimiter), default the home
+ * folder. A dot folder or a dot file (for example ~/.ssh) is never allowed. Links (symlinks) are
+ * followed first, so a link cannot point outside. The CLI does not use this check.
+ */
+export function checkInputFile(input: string, env: Record<string, string | undefined> = process.env, home = homedir()): string {
+  const given = input.startsWith("file://") ? fileURLToPath(input) : input;
+  let real: string;
+  try {
+    real = realpathSync(resolve(given));
+    if (!statSync(real).isFile()) throw new Error("not a file");
+  } catch {
+    throw new Error(`There is no file at ${given}.`);
+  }
+  const custom = env.EDITIN_LIVE_INPUT_DIRS?.split(delimiter).map((d) => d.trim()).filter(Boolean);
+  const dirs = custom?.length ? custom : [home];
+  for (const dir of dirs) {
+    let root: string;
+    try {
+      root = realpathSync(resolve(dir));
+    } catch {
+      continue;
+    }
+    if (!real.startsWith(root.endsWith(sep) ? root : root + sep)) continue;
+    if (relative(root, real).split(sep).some((part) => part.startsWith("."))) continue;
+    return real;
+  }
+  throw new Error(`editin-live reads local files only from ${dirs.join(", ")}, and not from dot folders such as ~/.ssh. To allow other folders, set EDITIN_LIVE_INPUT_DIRS in the MCP config.`);
+}
+
 export type McpOptions = {
   /** Default: process.env. */
   env?: Record<string, string | undefined>;
@@ -113,7 +144,7 @@ export function createMcpServer(jobs = new JobManager(), opts: McpOptions = {}):
         "The output keeps the size and format of the source. Free and local: it runs on this machine. " +
         "It waits up to wait_seconds and returns the files (MP4, SRT, chapters). If the edit is not done by then, it returns an edit_id: call get_edit with it later.",
       inputSchema: {
-        input: z.string().min(3).describe("A video link (YouTube, Twitch VOD and others) or the path of a local video file."),
+        input: z.string().min(3).describe("A video link (YouTube, Twitch VOD and others) or the full path of a local video file. Local files must be in the home folder (not in a dot folder), or in a folder of EDITIN_LIVE_INPUT_DIRS."),
         max_pause: z.number().min(0.2).max(5).optional().describe("Silences longer than this (seconds) are made shorter. Default 0.7."),
         captions: z.boolean().optional().describe("Burn captions into the video. Default true. The SRT file is always written."),
         caption_style: z.enum(["bold", "clean", "karaoke", "none"]).optional().describe("bold (default): large, the spoken word in colour. clean: smaller subtitles. karaoke: big, 3 words at a time."),
@@ -129,6 +160,8 @@ export function createMcpServer(jobs = new JobManager(), opts: McpOptions = {}):
         const isLink = /^https?:\/\//i.test(input);
         // A link from an agent must not point at this computer or a private network.
         if (isLink) await checkUrl(input);
+        // A local file from an agent must be in an allowed folder.
+        const source = isLink ? input : checkInputFile(input, env);
         // Each edit uses the CPU and the disk for a long time: allow only a few at once.
         const running = [...edits.values()].filter((x) => x.status === "running").length;
         if (running >= maxRunning) throw new Error(`${running} edits run now, and the limit is ${maxRunning}. Wait for one to end (get_edit), or end a live one (stop_edit), then try again.`);
@@ -139,7 +172,7 @@ export function createMcpServer(jobs = new JobManager(), opts: McpOptions = {}):
           look: mergeLooks(brandLook(env), { captions: { style: caption_style, highlight: highlight_color }, zoom }) };
         // Count the edit at once, so two calls at the same time cannot both pass the limit.
         edits.set(id, entry);
-        const job = isLink ? runLiveEdit(input, { ...common, stop: entry.stop.signal, onLive: (l) => (entry.live = l) }) : runEdit(input, common);
+        const job = isLink ? runLiveEdit(source, { ...common, stop: entry.stop.signal, onLive: (l) => (entry.live = l) }) : runEdit(source, common);
         entry.done = job
           .then((r) => { entry.result = r; entry.status = "done"; })
           .catch((e: unknown) => { entry.error = e instanceof Error ? e.message : String(e); entry.status = "failed"; })

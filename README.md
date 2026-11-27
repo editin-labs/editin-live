@@ -252,6 +252,8 @@ claude mcp add editin-live -e OPENROUTER_API_KEY=your-key -- pnpm --silent --dir
 
 Change `/path/to/editin-live` to the folder where you cloned the repo.
 
+The MCP server reads local video files only from your home folder, and not from dot folders such as `~/.ssh`. To allow other folders, set `EDITIN_LIVE_INPUT_DIRS` in the MCP config to a list of folders (split by `:` on macOS and Linux, `;` on Windows). The CLI reads any file that you give it.
+
 The MCP server does not read `editin-live.json` from its folder. To give it a brand file, set the full path in the `EDITIN_LIVE_BRAND` env var of the MCP config, for example `"EDITIN_LIVE_BRAND": "/Users/you/brand/editin-live.json"`.
 
 | Tool | What it does |
