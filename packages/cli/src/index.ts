@@ -312,7 +312,7 @@ function version(): string {
 }
 
 /** editin-live edit: a talk to camera in, an edited video out. */
-async function editCommand(input: string, flags: ClipFlags, cut: { maxPause?: number; fillers: boolean; retakes: boolean; chapters: boolean; duration?: number }, lf: LookFlags = {}, editin?: EditinFlags): Promise<number> {
+async function editCommand(input: string, flags: ClipFlags, cut: { maxPause?: number; fillers: boolean; retakes: boolean; chapters: boolean; duration?: number; keepWork: boolean }, lf: LookFlags = {}, editin?: EditinFlags): Promise<number> {
   const { edit, liveEdit, formatTime, loadLook, findLook, mergeLooks, checkLook } = await import("@editin/live-core");
   let look;
   try {
@@ -350,7 +350,7 @@ async function editCommand(input: string, flags: ClipFlags, cut: { maxPause?: nu
     const common = {
       // Open in Editin: Editin draws the captions (the user can restyle them), so the MP4 has none.
       outDir, transcriber, llm: cut.chapters ? llm : null, language: flags.language, captions: !editin && look.captions?.style !== "none", look,
-      maxPause: cut.maxPause, fillers: cut.fillers, retakes: cut.retakes,
+      maxPause: cut.maxPause, fillers: cut.fillers, retakes: cut.retakes, keepWork: cut.keepWork,
       onStatus: (m: string) => err.write(pe.dim(`[${secs()} s] ${m}\n`)),
     };
     const r = /^https?:\/\//i.test(input)

@@ -1,7 +1,7 @@
 // edit(): a talk to camera in, an edited video out.
 // Steps: get the video, transcribe it, plan the cuts (rules, no AI), write chapters (one model call), render.
 
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { basename, dirname, extname, join, resolve, sep } from "node:path";
 import { run } from "../ingest/proc.js";
@@ -32,6 +32,8 @@ export type EditOptions = CutOptions & {
   look?: Look;
   /** Seconds of audio in each transcription piece. Default 300. */
   chunkSeconds?: number;
+  /** Keep the .work folder (the download, the audio pieces, the caption files) after the edit. Default false. */
+  keepWork?: boolean;
   onStatus?: (message: string) => void;
   signal?: AbortSignal;
 };
@@ -82,11 +84,16 @@ export function parseDownloadOutput(stdout: string, dir: string): { path: string
   return { path: path && resolve(path), title };
 }
 
+/** The download limits: one video, up to 4 GB, up to 4 hours (or live). Two --match-filters match when one of them is true. */
+export const DOWNLOAD_LIMITS = ["--no-playlist", "--max-filesize", "4G", "--match-filters", "duration<=?14400", "--match-filters", "is_live"];
+
 /** Downloads the video of a link (up to 1080p) into the folder. Returns the file and the title. */
 async function download(url: string, dir: string, signal?: AbortSignal): Promise<{ path: string; title: string }> {
   const out = join(dir, "source.%(ext)s");
-  const r = await run(bin.ytdlp, [...ytdlpBaseArgs(), "-f", "bv*[height<=1080][ext=mp4]+ba[ext=m4a]/b[height<=1080][ext=mp4]/bv*[height<=1080]+ba/b", "--merge-output-format", "mp4", "--no-part", "--print", "after_move:T %(title)j", "--print", "after_move:F %(filepath)j", "-o", out, url], { signal });
+  const r = await run(bin.ytdlp, [...ytdlpBaseArgs(), "-f", "bv*[height<=1080][ext=mp4]+ba[ext=m4a]/b[height<=1080][ext=mp4]/bv*[height<=1080]+ba/b", "--merge-output-format", "mp4", "--no-part", ...DOWNLOAD_LIMITS, "--print", "after_move:T %(title)j", "--print", "after_move:F %(filepath)j", "-o", out, url], { signal });
   const { path, title } = parseDownloadOutput(r.stdout, dir);
+  // A video over the limits passes with code 0 and no file.
+  if (r.code === 0 && !path) throw new RenderError("The video was not downloaded. editin-live edits videos of up to 4 hours and 4 GB, and one video at a time (not a playlist).", "download");
   if (r.code !== 0 || !path || !existsSync(path)) throw new RenderError(`Could not download the video: ${r.stderr.trim().split("\n").pop() ?? "unknown error"}`, "download");
   return { path, title: title || "video" };
 }
@@ -412,6 +419,8 @@ export async function finishEdit(input: string, file: string, title: string, raw
   }
   const planFile = join(opts.outDir, "edit.json");
   await writeFile(planFile, JSON.stringify({ version: 1, input, title, sourceDuration: plan.sourceDuration, editedDuration: plan.editedDuration, summary: sum, chapters, keep: plan.keep, cuts: plan.cuts, mp4: basename(mp4), srt: basename(srt), captionsBurned: burned.captions, width: info.width, height: info.height, introSeconds: shift, segments: edited.map((x) => ({ start: x.start, end: x.end, text: x.text, words: x.words })), chaptersInSource: chapters.map((c) => ({ ...c, sourceStart: sourceTime(plan.keep, c.start) })) }, null, 2));
+  // The edit is done: the work files (the download, the audio pieces) can take many GB.
+  if (!opts.keepWork) await rm(work, { recursive: true, force: true });
   return { title, mp4, srt, chapters, chaptersFile, planFile, plan, timings };
 }
 

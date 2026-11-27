@@ -304,6 +304,7 @@ pnpm cli <stream link|video link|file> [options]
   --outro <video>      A video after the edit
   --brand <file>       A brand file (default: editin-live.json in this folder)
   --no-chapters        No chapters or title (no model call)
+  --keep-work          Keep the .work folder (the download and the audio pieces) after the edit
   --transcriber <t>    whisper (local, free), groq, openai or deepgram
   --llm <p:model>      For example openrouter:deepseek/deepseek-v4.1-flash or ollama:qwen3:4b
   --language <code>    Spoken language, for example en
@@ -350,6 +351,9 @@ No. On a Mac with Apple Silicon, whisper.cpp uses the GPU on its own. On other c
 
 **Why does it miss some "um"s?**
 Local Whisper often leaves filler words out of the transcript. Use `--transcriber deepgram` to catch more of them.
+
+**Are there limits?**
+Yes, so that one link cannot fill your disk. A recording can be up to 4 hours and 4 GB, and a link must be one video (not a playlist). A live recording stops after 6 hours: set `EDITIN_LIVE_MAX_HOURS` for a longer one. The MCP server runs up to 2 edits at the same time. When an edit is done, editin-live deletes its `.work` folder; use `--keep-work` to keep it.
 
 **Can it read a stream on my own network?**
 Not by default. editin-live does not read links to this computer or to a private network (for example 127.0.0.1, 192.168.x.x or 169.254.169.254), so a link from an agent or a web page cannot reach your local services. To edit a stream on your own network, set `EDITIN_LIVE_ALLOW_PRIVATE_LINKS=1`. Local files work as usual.

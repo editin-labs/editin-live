@@ -6,7 +6,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import type { AudioChunk, Moment, PipelineDeps, Source } from "@editin/live-core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { brandLook, createMcpServer } from "./index.js";
+import { brandLook, createMcpServer, type McpOptions } from "./index.js";
 import { writeFile } from "node:fs/promises";
 import { JobManager } from "./jobs.js";
 
@@ -47,9 +47,9 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true });
 });
 
-async function connect(deps: PipelineDeps) {
+async function connect(deps: PipelineDeps, opts: McpOptions = {}) {
   const jobs = new JobManager(root, engines, deps);
-  const server = createMcpServer(jobs);
+  const server = createMcpServer(jobs, { env: { EDITIN_LIVE_HOME: root }, ...opts });
   const [a, b] = InMemoryTransport.createLinkedPair();
   await server.connect(a);
   const client = new Client({ name: "test", version: "1" });
@@ -118,5 +118,21 @@ describe("mcp server", () => {
     const bad = join(root, "bad.json");
     await writeFile(bad, JSON.stringify({ zoom: { amount: "1)[x]" } }));
     expect(() => brandLook({ EDITIN_LIVE_BRAND: bad })).toThrow(/is not valid/);
+  });
+
+  it("runs at most 2 edits at once, and forgets a finished edit later", async () => {
+    const ends: (() => void)[] = [];
+    const fakeEdit = ((input: string, o: { outDir: string }) =>
+      new Promise((done) => ends.push(() => done({ title: input, mp4: join(o.outDir, "a.mp4"), srt: "", chapters: [], chaptersFile: null, planFile: join(o.outDir, "edit.json"), plan: { sourceDuration: 10, editedDuration: 8, cuts: [], keep: [] }, timings: {} })))) as unknown as McpOptions["edit"];
+    const { call } = await connect(fakeDeps(vod), { edit: fakeEdit, keepMs: 30 });
+    const a = await call("edit_video", { input: join(root, "a.mp4"), wait_seconds: 0, chapters: false });
+    await call("edit_video", { input: join(root, "b.mp4"), wait_seconds: 0, chapters: false });
+    await expect(call("edit_video", { input: join(root, "c.mp4"), wait_seconds: 0, chapters: false })).rejects.toThrow(/2 edits run now, and the limit is 2/);
+    ends[0]!();
+    await new Promise((r) => setTimeout(r, 5));
+    expect((await call("get_edit", { edit_id: a.edit_id })).status).toBe("done");
+    await call("edit_video", { input: join(root, "c.mp4"), wait_seconds: 0, chapters: false });
+    await new Promise((r) => setTimeout(r, 60));
+    await expect(call("get_edit", { edit_id: a.edit_id })).rejects.toThrow(/There is no edit/);
   });
 });

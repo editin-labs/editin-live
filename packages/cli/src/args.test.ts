@@ -5,7 +5,8 @@ import { parseDotEnv } from "./env.js";
 describe("parseCli", () => {
   it("parses a link with defaults", () => {
     const c = parseCli(["https://youtu.be/abc"]);
-    expect(c).toMatchObject({ cmd: "edit", input: "https://youtu.be/abc", cut: { fillers: true, retakes: true, chapters: true } });
+    expect(c).toMatchObject({ cmd: "edit", input: "https://youtu.be/abc", cut: { fillers: true, retakes: true, chapters: true, keepWork: false } });
+    expect(parseCli(["talk.mp4", "--keep-work"])).toMatchObject({ cmd: "edit", cut: { keepWork: true } });
     expect(parseCli(["edit", "talk.mp4"])).toMatchObject({ cmd: "edit", input: "talk.mp4" });
     expect(parseCli(["moments", "https://youtu.be/abc"])).toMatchObject({ cmd: "clip", url: "https://youtu.be/abc" });
     if (c.cmd !== "edit") throw new Error();

@@ -22,6 +22,8 @@ export type LiveEditOptions = EditOptions & {
   rewind?: number;
   /** How often to transcribe the new part, in seconds. Default 60. */
   every?: number;
+  /** The longest recording, in seconds. Then the recording stops and the edit starts. Default: EDITIN_LIVE_MAX_HOURS, else 6 hours. */
+  maxLive?: number;
   /** Called after each new part: seconds recorded and seconds transcribed. */
   onLive?: (s: { recorded: number; transcribed: number }) => void;
 };
@@ -56,6 +58,13 @@ function trackProgress(child: ChildProcess, onTime: (sec: number) => void): void
   });
 }
 
+/** The longest live recording in seconds: the option, else EDITIN_LIVE_MAX_HOURS, else 6 hours. */
+export function maxLiveSeconds(option?: number, env: Record<string, string | undefined> = process.env): number {
+  if (option !== undefined && Number.isFinite(option) && option > 0) return option;
+  const hours = Number(env.EDITIN_LIVE_MAX_HOURS);
+  return Number.isFinite(hours) && hours > 0 ? hours * 3600 : 6 * 3600;
+}
+
 /** Edits a live stream while it runs. A link that is not live now gets the normal edit. */
 export async function liveEdit(url: string, opts: LiveEditOptions): Promise<EditResult> {
   const status = (m: string) => opts.onStatus?.(m);
@@ -77,7 +86,9 @@ export async function liveEdit(url: string, opts: LiveEditOptions): Promise<Edit
 
   const work = join(opts.outDir, ".work");
   await mkdir(work, { recursive: true });
-  const raw = join(opts.outDir, "live-recording.ts");
+  // The raw recording is a work file: the MP4 copy of it stays after the edit.
+  const raw = join(work, "live-recording.ts");
+  const maxLive = maxLiveSeconds(opts.maxLive);
 
   // Start as far back as the stream allows (or the rewind that was asked for).
   let plUrl = fmtSel.url;
@@ -104,7 +115,7 @@ export async function liveEdit(url: string, opts: LiveEditOptions): Promise<Edit
   const args = ["-hide_banner", "-loglevel", "error", "-nostdin", "-y", ...headerArgs(fmtSel.http_headers), "-rw_timeout", "30000000"];
   if (startIndex !== null) args.push("-live_start_index", String(startIndex));
   // ffmpeg reads only network protocols here: a playlist cannot point it at a local file.
-  args.push(...FFMPEG_NET_PROTOCOLS, "-i", plUrl, "-map", "0", "-c", "copy", "-f", "mpegts", "-progress", "pipe:1", "-nostats", raw);
+  args.push(...FFMPEG_NET_PROTOCOLS, "-i", plUrl, "-map", "0", "-c", "copy", "-t", String(maxLive), "-f", "mpegts", "-progress", "pipe:1", "-nostats", raw);
   const rec = startProcess(bin.ffmpeg, args, { signal: opts.signal });
   let recorded = 0;
   let ended = false;
@@ -136,6 +147,7 @@ export async function liveEdit(url: string, opts: LiveEditOptions): Promise<Edit
     await exited;
     opts.stop?.removeEventListener("abort", stopRecording);
   }
+  if (recorded >= maxLive - 1) status(`The recording reached the limit of ${fmt(maxLive)}, so it stopped. Set EDITIN_LIVE_MAX_HOURS for a longer one.`);
   if (recorded < 5) throw new RenderError(`The recording is empty${recErr.trim() ? `: ${ffmpegError(recErr)}` : "."}`, "download");
 
   // The end: remux to MP4 with times from zero, transcribe the last part, then the shared finish.

@@ -19,7 +19,7 @@ export type ClipFlags = {
 
 export type Command =
   | { cmd: "clip"; url: string; flags: ClipFlags }
-  | { cmd: "edit"; input: string; flags: ClipFlags; cut: { maxPause?: number; fillers: boolean; retakes: boolean; chapters: boolean; duration?: number }; look: LookFlags; editin?: EditinFlags }
+  | { cmd: "edit"; input: string; flags: ClipFlags; cut: { maxPause?: number; fillers: boolean; retakes: boolean; chapters: boolean; duration?: number; keepWork: boolean }; look: LookFlags; editin?: EditinFlags }
   | { cmd: "send"; target: string; editin: EditinFlags }
   | { cmd: "render"; workDir: string; targets: string[]; flags: ClipFlags }
   | { cmd: "mcp" }
@@ -89,6 +89,7 @@ Options
   --brand <file>       A brand file (default: editin-live.json in this folder, if there is one)
   --no-captions        Same as --captions none
   --no-chapters        No chapters or title (no model call)
+  --keep-work          Keep the .work folder (the download and the audio pieces) after the edit
   --to-editin          After the edit, open it in Editin: restyle the captions, add a brand template, post
                        (the MP4 then has no burned captions: Editin adds captions you can change)
   --editin-brand <id>  The Editin brand for the video (with --to-editin or send)
@@ -152,6 +153,7 @@ export function parseCli(argv: string[]): Command {
         "editin-brand": { type: "string" },
         "editin-folder": { type: "string" },
         "editable-captions": { type: "boolean" },
+        "keep-work": { type: "boolean" },
       },
     });
   } catch (e) {
@@ -231,7 +233,7 @@ export function parseCli(argv: string[]): Command {
     intro: v.intro,
     outro: v.outro,
   };
-  return { cmd: "edit", input, flags, cut: { maxPause, fillers: !v["no-fillers"], retakes: !v["no-retakes"], chapters: !v["no-chapters"], duration: num("duration", v.duration, 10) }, look, ...(v["to-editin"] ? { editin } : {}) };
+  return { cmd: "edit", input, flags, cut: { maxPause, fillers: !v["no-fillers"], retakes: !v["no-retakes"], chapters: !v["no-chapters"], duration: num("duration", v.duration, 10), keepWork: v["keep-work"] ?? false }, look, ...(v["to-editin"] ? { editin } : {}) };
 }
 
 /** A short folder name from the link: the YouTube video id, or the host and path. */

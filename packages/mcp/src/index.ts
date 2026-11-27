@@ -68,8 +68,25 @@ export function brandLook(env: Record<string, string | undefined> = process.env)
   return path ? loadLook(path) : null;
 }
 
-export function createMcpServer(jobs = new JobManager()): McpServer {
+export type McpOptions = {
+  /** Default: process.env. */
+  env?: Record<string, string | undefined>;
+  /** For tests: the edit functions. */
+  edit?: typeof edit;
+  liveEdit?: typeof liveEdit;
+  /** At most this many edits run at the same time. Default 2. */
+  maxRunning?: number;
+  /** A finished edit leaves this server session after this time, in ms. Default 1 hour. */
+  keepMs?: number;
+};
+
+export function createMcpServer(jobs = new JobManager(), opts: McpOptions = {}): McpServer {
   const server = new McpServer({ name: "editin-live", version: VERSION });
+  const env = opts.env ?? process.env;
+  const runEdit = opts.edit ?? edit;
+  const runLiveEdit = opts.liveEdit ?? liveEdit;
+  const maxRunning = opts.maxRunning ?? 2;
+  const keepMs = opts.keepMs ?? 60 * 60 * 1000;
 
   // Edits run in the server process. An agent waits a short time, then asks again with get_edit.
   const edits = new Map<string, { status: "running" | "done" | "failed"; input: string; log: string[]; result?: EditResult; error?: string; done: Promise<void>; stop: AbortController; live: { recorded: number; transcribed: number } | null; captions?: boolean }>();
@@ -112,16 +129,22 @@ export function createMcpServer(jobs = new JobManager()): McpServer {
         const isLink = /^https?:\/\//i.test(input);
         // A link from an agent must not point at this computer or a private network.
         if (isLink) await checkUrl(input);
+        // Each edit uses the CPU and the disk for a long time: allow only a few at once.
+        const running = [...edits.values()].filter((x) => x.status === "running").length;
+        if (running >= maxRunning) throw new Error(`${running} edits run now, and the limit is ${maxRunning}. Wait for one to end (get_edit), or end a live one (stop_edit), then try again.`);
         const id = randomUUID().slice(0, 8);
-        const outDir = join(process.env.EDITIN_LIVE_HOME ?? join(homedir(), ".editin-live"), "edits", id);
+        const outDir = join(env.EDITIN_LIVE_HOME ?? join(homedir(), ".editin-live"), "edits", id);
         const entry = { status: "running" as "running" | "done" | "failed", input, log: [] as string[], result: undefined as EditResult | undefined, error: undefined as string | undefined, done: Promise.resolve(), stop: new AbortController(), live: null as { recorded: number; transcribed: number } | null, captions: captions !== false && caption_style !== "none" };
-        const common = { outDir, transcriber: pickTranscriber(process.env), llm: chapters === false ? null : pickLlm(process.env), maxPause: max_pause, captions, language, onStatus: (m: string) => entry.log.push(m),
-          look: mergeLooks(brandLook(), { captions: { style: caption_style, highlight: highlight_color }, zoom }) };
-        const job = isLink ? liveEdit(input, { ...common, stop: entry.stop.signal, onLive: (l) => (entry.live = l) }) : edit(input, common);
+        const common = { outDir, transcriber: pickTranscriber(env), llm: chapters === false ? null : pickLlm(env), maxPause: max_pause, captions, language, onStatus: (m: string) => entry.log.push(m),
+          look: mergeLooks(brandLook(env), { captions: { style: caption_style, highlight: highlight_color }, zoom }) };
+        // Count the edit at once, so two calls at the same time cannot both pass the limit.
+        edits.set(id, entry);
+        const job = isLink ? runLiveEdit(input, { ...common, stop: entry.stop.signal, onLive: (l) => (entry.live = l) }) : runEdit(input, common);
         entry.done = job
           .then((r) => { entry.result = r; entry.status = "done"; })
-          .catch((e: unknown) => { entry.error = e instanceof Error ? e.message : String(e); entry.status = "failed"; });
-        edits.set(id, entry);
+          .catch((e: unknown) => { entry.error = e instanceof Error ? e.message : String(e); entry.status = "failed"; })
+          // A finished edit stays for get_edit and send_to_editin, then leaves the map. The files stay on disk.
+          .finally(() => setTimeout(() => edits.delete(id), keepMs).unref());
         const wait = (wait_seconds ?? 50) * 1000;
         await Promise.race([entry.done, new Promise((r) => setTimeout(r, wait))]);
         return ok(editView(id));
