@@ -9,7 +9,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { JobManager, type JobState } from "./jobs.js";
-import { edit, pickLlm, pickTranscriber, type EditResult } from "@editin/live-core";
+import { edit, liveEdit, pickLlm, pickTranscriber, type EditResult } from "@editin/live-core";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -63,10 +63,10 @@ export function createMcpServer(jobs = new JobManager()): McpServer {
   const server = new McpServer({ name: "editin-live", version: VERSION });
 
   // Edits run in the server process. An agent waits a short time, then asks again with get_edit.
-  const edits = new Map<string, { status: "running" | "done" | "failed"; input: string; log: string[]; result?: EditResult; error?: string; done: Promise<void> }>();
+  const edits = new Map<string, { status: "running" | "done" | "failed"; input: string; log: string[]; result?: EditResult; error?: string; done: Promise<void>; stop: AbortController; live: { recorded: number; transcribed: number } | null }>();
   const editView = (id: string) => {
     const e = edits.get(id)!;
-    if (e.status !== "done" || !e.result) return { edit_id: id, status: e.status, progress: e.log.slice(-3), error: e.error ?? null };
+    if (e.status !== "done" || !e.result) return { edit_id: id, status: e.status, live: e.live ? { recorded_seconds: Math.round(e.live.recorded), transcribed_seconds: Math.round(e.live.transcribed), hint: "Call stop_edit to end the recording and make the edit." } : null, progress: e.log.slice(-3), error: e.error ?? null };
     const r = e.result;
     return {
       edit_id: id, status: "done", title: r.title,
@@ -79,9 +79,10 @@ export function createMcpServer(jobs = new JobManager()): McpServer {
   server.registerTool(
     "edit_video",
     {
-      title: "Edit a talk to camera",
+      title: "Edit a live stream (or a recording)",
       description:
-        "Turns raw footage of a person who talks to a camera (a live stream recording, a vlog, a webinar, a podcast; a link that yt-dlp reads or a local file) into an edited video. " +
+        "Edits a live stream while it runs: give the link of a stream that is live now (YouTube, Twitch). It records and transcribes as the person talks; call stop_edit to end it, or it ends with the stream, and the edited video is ready about a minute later. " +
+        "It also edits recordings: a link to a past video or a local file of a person who talks to a camera. " +
         "It cuts dead air, long pauses, filler words (um, uh), repeated words, retakes and setup talk, burns in word captions, and writes a title and YouTube chapters. " +
         "The output keeps the size and format of the source. Free and local: it runs on this machine. " +
         "It waits up to wait_seconds and returns the files (MP4, SRT, chapters). If the edit is not done by then, it returns an edit_id: call get_edit with it later.",
@@ -98,8 +99,10 @@ export function createMcpServer(jobs = new JobManager()): McpServer {
       try {
         const id = randomUUID().slice(0, 8);
         const outDir = join(process.env.EDITIN_LIVE_HOME ?? join(homedir(), ".editin-live"), "edits", id);
-        const entry = { status: "running" as "running" | "done" | "failed", input, log: [] as string[], result: undefined as EditResult | undefined, error: undefined as string | undefined, done: Promise.resolve() };
-        entry.done = edit(input, { outDir, transcriber: pickTranscriber(process.env), llm: chapters === false ? null : pickLlm(process.env), maxPause: max_pause, captions, language, onStatus: (m) => entry.log.push(m) })
+        const entry = { status: "running" as "running" | "done" | "failed", input, log: [] as string[], result: undefined as EditResult | undefined, error: undefined as string | undefined, done: Promise.resolve(), stop: new AbortController(), live: null as { recorded: number; transcribed: number } | null };
+        const common = { outDir, transcriber: pickTranscriber(process.env), llm: chapters === false ? null : pickLlm(process.env), maxPause: max_pause, captions, language, onStatus: (m: string) => entry.log.push(m) };
+        const job = /^https?:\/\//i.test(input) ? liveEdit(input, { ...common, stop: entry.stop.signal, onLive: (l) => (entry.live = l) }) : edit(input, common);
+        entry.done = job
           .then((r) => { entry.result = r; entry.status = "done"; })
           .catch((e: unknown) => { entry.error = e instanceof Error ? e.message : String(e); entry.status = "failed"; });
         edits.set(id, entry);
@@ -120,6 +123,21 @@ export function createMcpServer(jobs = new JobManager()): McpServer {
       inputSchema: { edit_id: z.string().min(1) },
     },
     async ({ edit_id }) => (edits.has(edit_id) ? ok(editView(edit_id)) : fail(new Error(`There is no edit ${edit_id} in this server session.`))),
+  );
+
+  server.registerTool(
+    "stop_edit",
+    {
+      title: "End a live recording and make the edit",
+      description: "Ends the recording of a live edit (the stream itself goes on). The edit is made from what was recorded; call get_edit for the files.",
+      inputSchema: { edit_id: z.string().min(1) },
+    },
+    async ({ edit_id }) => {
+      const e = edits.get(edit_id);
+      if (!e) return fail(new Error(`There is no edit ${edit_id} in this server session.`));
+      e.stop.abort();
+      return ok({ edit_id, status: e.status, note: "The recording is ending. The edit takes about a minute; call get_edit." });
+    },
   );
 
   // The older moment tools stay in the code, but only show when EDITIN_LIVE_MOMENTS=1.

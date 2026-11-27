@@ -1,7 +1,7 @@
 {
   "name": "editin-live",
   "version": "0.1.0",
-  "description": "Talk to a camera, live or recorded. Get an edited video back: no dead air, no ums, with captions and chapters.",
+  "description": "Go live, get an edited video back: no dead air, no ums, no retakes, with captions and chapters.",
   "license": "MIT",
   "type": "module",
   "bin": {
@@ -17,9 +17,12 @@
     "@editin/live-ui": "workspace:*"
   },
   "keywords": [
+    "live stream",
+    "live stream editor",
+    "twitch",
+    "youtube live",
     "video editor",
     "talking head",
-    "live stream",
     "silence removal",
     "jump cut",
     "filler words",

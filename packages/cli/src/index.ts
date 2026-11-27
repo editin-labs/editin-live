@@ -312,19 +312,38 @@ function version(): string {
 }
 
 /** editin-live edit: a talk to camera in, an edited video out. */
-async function editCommand(input: string, flags: ClipFlags, cut: { maxPause?: number; fillers: boolean; retakes: boolean; chapters: boolean }): Promise<number> {
-  const { edit, formatTime } = await import("@editin/live-core");
+async function editCommand(input: string, flags: ClipFlags, cut: { maxPause?: number; fillers: boolean; retakes: boolean; chapters: boolean; duration?: number }): Promise<number> {
+  const { edit, liveEdit, formatTime } = await import("@editin/live-core");
   const { transcriber, llm } = engines(flags);
   const outDir = resolve(flags.out ?? join("editin-live-out", slugFor(input) + "-edit"));
   const started = performance.now();
   const secs = () => ((performance.now() - started) / 1000).toFixed(1);
   err.write(pe.dim(`editin-live edit  ·  ${transcriber.name}${cut.chapters ? ` + ${llm.name}` : ""}\n`));
+  // Ctrl-C once: end the live recording and make the edit. Twice: quit.
+  const stop = new AbortController();
+  let presses = 0;
+  const onSigint = () => {
+    presses++;
+    if (presses === 1 && /^https?:\/\//i.test(input)) {
+      err.write(pe.dim("\nStopping the recording. The edit is next. Press Ctrl-C again to quit.\n"));
+      stop.abort();
+    } else process.exit(130);
+  };
+  process.on("SIGINT", onSigint);
+  if (cut.duration) setTimeout(() => stop.abort(), cut.duration * 1000).unref();
   try {
-    const r = await edit(input, {
+    const common = {
       outDir, transcriber, llm: cut.chapters ? llm : null, language: flags.language, captions: flags.captions,
       maxPause: cut.maxPause, fillers: cut.fillers, retakes: cut.retakes,
-      onStatus: (m) => err.write(pe.dim(`[${secs()} s] ${m}\n`)),
-    });
+      onStatus: (m: string) => err.write(pe.dim(`[${secs()} s] ${m}\n`)),
+    };
+    const r = /^https?:\/\//i.test(input)
+      ? await liveEdit(input, {
+          ...common, stop: stop.signal, rewind: flags.rewind,
+          onLive: ({ recorded, transcribed }) => err.write(`${pe.red("●")} Live  ${formatTime(recorded)} recorded · ${formatTime(transcribed)} ready to edit  ${pe.dim("· Ctrl-C to end and edit")}\n`),
+        })
+      : await edit(input, common);
+    process.off("SIGINT", onSigint);
     const p = r.plan;
     const saved = p.sourceDuration - p.editedDuration;
     out.write(`\n${po.bold(r.title)}\n`);

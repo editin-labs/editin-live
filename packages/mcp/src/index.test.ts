@@ -66,7 +66,7 @@ describe("mcp server", () => {
   it("lists the edit tools and the six moment tools", async () => {
     const { client } = await connect(fakeDeps(vod));
     const { tools } = await client.listTools();
-    expect(tools.map((t) => t.name).sort()).toEqual(["clip_video", "edit_video", "get_edit", "list_jobs", "list_moments", "render_clip", "start_stream_watch", "stop_stream_watch"]);
+    expect(tools.map((t) => t.name).sort()).toEqual(["clip_video", "edit_video", "get_edit", "list_jobs", "list_moments", "render_clip", "start_stream_watch", "stop_edit", "stop_stream_watch"]);
   });
 
   it("clips a video, renders a moment and lists jobs", async () => {

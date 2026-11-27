@@ -123,7 +123,7 @@ export function planCuts(segments: Segment[], sourceDuration: number, opts: CutO
   const removedWords = new Set<Word>();
   if (opts.fillers ?? true) {
     for (const w of spoken) {
-      if (FILLERS.has(norm(w.text))) {
+      if (FILLERS.has(norm(w.text)) && w.end - w.start < 1.5) {
         removedWords.add(w);
         cuts.push({ start: w.start, end: w.end, reason: "filler", text: w.text });
       }
@@ -133,7 +133,8 @@ export function planCuts(segments: Segment[], sourceDuration: number, opts: CutO
     const a = spoken[i - 1]!;
     const b = spoken[i]!;
     const n = norm(a.text);
-    if (n && n === norm(b.text) && b.start - a.end < 0.6 && !removedWords.has(a) && n.length <= 6) {
+    // A real repeat is short. A long "word" is a transcription error (music, noise): leave it.
+    if (n && n === norm(b.text) && b.start - a.end < 0.6 && b.start - a.start < 1.5 && !removedWords.has(a) && n.length <= 6) {
       removedWords.add(a);
       cuts.push({ start: a.start, end: b.start, reason: "repeat", text: a.text });
     }

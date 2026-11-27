@@ -65,6 +65,19 @@ async function download(url: string, dir: string, signal?: AbortSignal): Promise
 }
 
 /** Transcribes a local media file in pieces. */
+export async function transcribeRange(file: string, from: number, to: number, opts: EditOptions, dir: string): Promise<Segment[]> {
+  const size = opts.chunkSeconds ?? 300;
+  const all: Segment[] = [];
+  for (let at = from; at < to - 0.5; at += size) {
+    const len = Math.min(size, to - at);
+    const wav = join(dir, `audio-${Math.round(at)}.wav`);
+    const r = await run(bin.ffmpeg, ["-hide_banner", "-loglevel", "error", "-y", "-ss", String(at), "-t", String(len), "-i", file, "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", wav], { signal: opts.signal });
+    if (r.code !== 0) throw new RenderError(`Could not read the audio: ${ffmpegError(r.stderr)}`, "input");
+    all.push(...(await opts.transcriber.transcribe({ path: wav, offset: at, duration: len }, { language: opts.language, signal: opts.signal })));
+  }
+  return all;
+}
+
 async function transcribe(file: string, duration: number, opts: EditOptions, dir: string): Promise<Segment[]> {
   const size = opts.chunkSeconds ?? 300;
   const all: Segment[] = [];
@@ -216,9 +229,20 @@ export async function edit(input: string, opts: EditOptions): Promise<EditResult
   t0 = now();
   const segments = await transcribe(file, info.duration, opts, work);
   timings.transcribe = (now() - t0) / 1000;
+  return finishEdit(input, file, title, segments, opts, timings);
+}
+
+/**
+ * The steps after the transcript: cut plan, chapters, render, files.
+ * The live edit calls it when the stream ends, with the transcript that it made while the stream ran.
+ */
+export async function finishEdit(input: string, file: string, title: string, segments: Segment[], opts: EditOptions, timings: Record<string, number> = {}): Promise<EditResult> {
+  const work = join(opts.outDir, ".work");
+  await mkdir(work, { recursive: true });
+  const info = await probeMedia(file, opts.signal);
+  let t0 = now();
 
   // 3. The cuts (no AI).
-  t0 = now();
   const silences = await detectSilences(file, opts.maxPause ?? 0.7, opts.silenceDb ?? -35, opts.signal);
   const plan = planCuts(segments, info.duration, { ...opts, silences });
   const edited = editedSegments(segments, plan.keep);

@@ -5,8 +5,8 @@
 <h1 align="center">editin-live</h1>
 
 <p align="center">
-  <strong>Talk to a camera. Get an edited video back.</strong><br>
-  Go live or record yourself. editin-live cuts the dead air, the long pauses, the "um"s and the retakes, burns in captions, writes chapters, and gives you a clean edited video.
+  <strong>Go live. Get an edited video back.</strong><br>
+  editin-live edits your live stream while you talk. About a minute after you end, your edited video is ready: no dead air, no long pauses, no "um"s, no retakes, with captions and chapters.
 </p>
 
 <p align="center">
@@ -17,12 +17,12 @@
 </p>
 
 <p align="center">
-  <img src="docs/assets/hero.svg" alt="editin-live: a person talks to a camera on a live stream; the dead air, pauses, filler words and retakes are marked on the timeline; the result is an edited video with captions and chapters" width="100%">
+  <img src="docs/assets/hero.svg" alt="editin-live: a person talks to a camera on a live stream; while the stream runs, the dead air, pauses, filler words and retakes are marked; about a minute after the stream ends, the edited video with captions and chapters is ready" width="100%">
 </p>
 
 <p align="center">
   <a href="#quick-start"><strong>Quick start</strong></a> ·
-  <a href="#how-do-i-edit-a-live-stream-recording">Edit a live stream</a> ·
+  <a href="#how-do-i-edit-a-live-stream-while-it-runs">Edit a live stream</a> ·
   <a href="#what-does-it-cut">What it cuts</a> ·
   <a href="#use-editin-live-from-claude-cursor-or-another-ai-agent-mcp">MCP for AI agents</a> ·
   <a href="#faq">FAQ</a>
@@ -32,23 +32,23 @@
 
 ## What is editin-live?
 
-editin-live is a free, open source **video editor for people who talk to a camera**. You give it raw footage: a live stream, a vlog, a webinar, a podcast or a screen recording with your voice. It gives you back the same video, edited:
+editin-live is a free, open source **live stream editor**. You give it the link of your live stream. While you talk, it records the stream, writes down every word, and finds what to cut. When you end the stream, it only has the last minute left to do, so your edited video is ready about a minute later:
 
 - **No dead air.** It cuts the silent start, the long pauses and the setup talk ("can you hear me?").
 - **No "um"s, no retakes.** It cuts filler words, words said twice, and the first try when you say a sentence again.
 - **Captions.** It burns in word-by-word captions and also writes an SRT file.
 - **Chapters and a title.** It writes YouTube chapters and a title for the edited video.
-- **Same format.** Your 16:9 video stays 16:9, at the same size. Nothing is cropped.
+- **Same format.** Your 16:9 stream stays 16:9, at the same size. Nothing is cropped.
 
-It is fast and cheap. In our test, 8 minutes of a raw live stream became a 6-minute edit in under 2 minutes on a laptop. It used **one** AI call, which cost less than $0.001. All the cuts come from the audio and the word timings. They do not use AI.
+It is cheap. All the cuts come from the audio and the word timings, with no AI. Only the chapters and the title use **one** AI call, which costs less than $0.001. Local transcription is free.
 
 ### Who is it for?
 
-- **Streamers** who want a clean recording of each stream to post on YouTube.
-- **Founders and teams** who record updates, demos and talks to camera.
-- **Podcasters and webinar hosts** who want a tight episode without hours in an editor.
-- **Teachers and course creators** who record lessons.
-- **Developers and AI agents** who need an edit step that they can call from code or MCP.
+- **Streamers** who want a clean video of each stream to post on YouTube, with no editing.
+- **Founders and teams** who go live for updates, demos and launches.
+- **Podcasters and webinar hosts** who stream and want the episode ready when they end.
+- **Teachers and course creators** who teach live.
+- **Developers and AI agents** who need a live edit step that they can call from code or MCP.
 
 ## Quick start
 
@@ -58,33 +58,41 @@ You need [Node.js](https://nodejs.org) 20 or later, [pnpm](https://pnpm.io), and
 brew install yt-dlp ffmpeg whisper-cpp    # macOS. On Linux, use your package manager.
 ```
 
-Get editin-live and edit your first video:
+Get editin-live:
 
 ```bash
 git clone https://github.com/editin-labs/editin-live.git
 cd editin-live
 pnpm install
-pnpm cli doctor                         # checks your setup and tells you what is missing
-pnpm cli ~/Movies/my-recording.mp4      # a local file
-pnpm cli "https://www.youtube.com/watch?v=VIDEO_ID"   # or a link
+pnpm cli doctor          # checks your setup and tells you what is missing
+```
+
+Go live, then give it your stream link:
+
+```bash
+pnpm cli "https://www.twitch.tv/yourchannel"
 ```
 
 ```text
-Stream Setup and Shoutouts
-8:00 raw  →  6:21 edited  (21% cut, 78 cuts)
+Live. This stream keeps no past, so the edit starts from now.
+● Live  1:38 recorded · 1:25 ready to edit  · Ctrl-C to end and edit
+● Live  2:49 recorded · 2:35 ready to edit  · Ctrl-C to end and edit
+Stream ended. 3:26 recorded, 2:35 already transcribed.
+
+Backstab Build Breakdown
+3:26 raw  →  2:43 edited  (21% cut, 13 cuts)
 
 Chapters
-   0:00  Starting the stream
-   0:52  Fixing monetization settings
-   2:00  Setting donation goals
-   3:50  Shoutout to Taylor
-   5:23  New camera and merch
+   0:00  What is a backstab build
+   0:44  Opening with cheap shot
+   1:39  Intermission and reactions
 
-  editin-live-out/raw-edit/stream-setup-and-shoutouts.mp4
-  editin-live-out/raw-edit/stream-setup-and-shoutouts.srt
-  editin-live-out/raw-edit/stream-setup-and-shoutouts.chapters.txt
-  editin-live-out/raw-edit/edit.json
+  editin-live-out/yourchannel-edit/backstab-build-breakdown.mp4
+  editin-live-out/yourchannel-edit/backstab-build-breakdown.srt
+  editin-live-out/yourchannel-edit/backstab-build-breakdown.chapters.txt
 ```
+
+This is a real run on a live Twitch stream. The edit was ready 78 seconds after the stream ended.
 
 > The first run downloads a small Whisper model (148 MB) to `~/.editin-live/models`. This happens one time only.
 
@@ -92,7 +100,7 @@ Chapters
 
 The cuts need no AI. Only the chapters and the title use one model call. Put one key in a `.env` file in the `editin-live` folder, or use Ollama for free:
 
-| Option | `.env` line | Cost for each video |
+| Option | `.env` line | Cost for each stream |
 |---|---|---|
 | OpenRouter (recommended) | `OPENROUTER_API_KEY=...` | Less than $0.001 |
 | Anthropic Claude | `ANTHROPIC_API_KEY=...` | Less than $0.002 |
@@ -101,25 +109,29 @@ The cuts need no AI. Only the chapters and the title use one model call. Put one
 | Ollama (local) | No key. Run `ollama pull qwen3:4b` | Free |
 | No chapters | Add `--no-chapters` | Free, no model call |
 
-## How do I edit a live stream recording?
+## How do I edit a live stream while it runs?
 
-When your stream ends, give editin-live the link of the recording (YouTube, Twitch VOD, or any site that [yt-dlp](https://github.com/yt-dlp/yt-dlp) reads):
+1. Go live on YouTube or Twitch.
+2. Run `pnpm cli "<your stream link>"`.
+3. Talk. The tool records and transcribes every minute.
+4. End your stream, or press Ctrl-C. The edited video is ready about a minute later.
+
+- **YouTube Live** keeps the past of a stream, so editin-live starts from the beginning even if you start it late. Use `--rewind 600` to start only 10 minutes back.
+- **Twitch** keeps no past, so editin-live starts from the moment that you run it. Start it when you go live.
+- To record for a fixed time, add `--duration 3600` (one hour).
+
+If YouTube asks you to "confirm you're not a bot", set `EDITIN_COOKIES_FROM_BROWSER=chrome` (or `firefox`, `safari`) so that yt-dlp uses your browser's sign-in.
+
+## Can it edit a recording too?
+
+Yes. Give it a link to a past stream or video, or a file on your computer:
 
 ```bash
-pnpm cli "https://www.youtube.com/watch?v=STREAM_ID"
+pnpm cli "https://www.youtube.com/watch?v=VIDEO_ID"
+pnpm cli ~/Movies/my-recording.mp4
 ```
 
-The tool downloads the recording, finds the cuts, and renders the edited video with captions and chapters. For a 1-hour stream, expect a few minutes on a laptop.
-
-Edit while you stream is next on the list: the tool will find the cuts during the stream, so the edit is ready a minute after you end.
-
-## How do I remove silences and "um"s from a video automatically?
-
-```bash
-pnpm cli my-video.mp4
-```
-
-That is all. To change how tight the edit is:
+To change how tight the edit is:
 
 ```bash
 pnpm cli my-video.mp4 --max-pause 1.2    # keep more of the natural pauses
@@ -142,9 +154,9 @@ Each kept word has a small safety margin, so a cut never takes speech. `edit.jso
 
 ## Use editin-live from Claude, Cursor or another AI agent (MCP)
 
-editin-live has an [MCP](https://modelcontextprotocol.io) server. Your AI assistant can edit a video for you. Ask it, for example:
+editin-live has an [MCP](https://modelcontextprotocol.io) server. Your AI assistant can edit your stream for you. Ask it, for example:
 
-> "Edit my stream from yesterday and give me the chapters: https://youtube.com/watch?v=..."
+> "I'm live now at twitch.tv/mychannel. Edit the stream, and when I say stop, give me the video and the chapters."
 
 **Claude Code**
 
@@ -170,34 +182,39 @@ Change `/path/to/editin-live` to the folder where you cloned the repo.
 
 | Tool | What it does |
 |---|---|
-| `edit_video` | Edits a talk to camera (a link or a local file). Returns the MP4, the SRT, the chapters and the title. |
-| `get_edit` | Gives the status and the files of an edit that is still running. |
+| `edit_video` | Starts to edit a live stream (or a recording, or a local file). Returns the files when it is done, or an `edit_id`. |
+| `get_edit` | Gives the status of an edit: minutes recorded and transcribed, then the MP4, SRT, chapters and title. |
+| `stop_edit` | Ends the live recording. The edit is ready about a minute later. |
 
 ## How it works
 
 ```mermaid
 flowchart LR
-  A[Live stream recording<br>or video file] --> B[Transcript with<br>word times<br>Whisper]
-  A --> C[Real silences<br>ffmpeg]
-  B --> D[Cut plan<br>rules, no AI]
-  C --> D
-  B --> E[Chapters + title<br>one AI call]
-  D --> F[One render pass<br>cuts + captions]
-  E --> G[MP4 + SRT +<br>chapters]
-  F --> G
+  A[Your live stream] --> B[Recorder<br>a file that grows]
+  B --> C[Every minute:<br>transcribe the new part<br>Whisper]
+  C --> D[Stream ends]
+  D --> E[Real silences<br>ffmpeg]
+  D --> F[Cut plan<br>rules, no AI]
+  D --> G[Chapters + title<br>one AI call]
+  E --> F
+  F --> H[One render pass<br>cuts + captions]
+  G --> I[MP4 + SRT +<br>chapters]
+  H --> I
 ```
 
-1. **Transcript.** Whisper turns the audio into words with exact times. It runs on your computer.
-2. **Silences.** ffmpeg measures where the audio is really silent.
-3. **Cut plan.** Simple rules decide what to cut: long silences, filler words, words said twice, retakes and setup talk. No AI.
+1. **Record.** The tool copies your stream into one file that it can read while it grows.
+2. **Transcribe while you talk.** Every minute, Whisper turns the new audio into words with exact times. It runs on your computer.
+3. **When the stream ends.** The tool transcribes the last minute, measures where the audio is really silent, and plans the cuts with simple rules. No AI.
 4. **Chapters.** One AI call reads the edited transcript and writes chapters and a title.
 5. **Render.** One ffmpeg pass cuts the video, burns in the captions, and keeps the original size and format.
 
 ## Options
 
 ```text
-pnpm cli <link|file> [options]
+pnpm cli <stream link|video link|file> [options]
 
+  --duration <s>       Live: end the recording after s seconds (else when the stream ends or on Ctrl-C)
+  --rewind <s>         Live: start s seconds back (YouTube keeps the past; default: from the start)
   --max-pause <s>      Make silences longer than this shorter (default 0.7)
   --no-fillers         Keep "um" and "uh"
   --no-retakes         Keep retakes (a sentence said again)
@@ -227,41 +244,44 @@ If you set a key, the tool uses that service: Groq first, then Deepgram, then Op
 ## FAQ
 
 **Is editin-live free?**
-Yes. It is open source under the MIT license. With local Whisper, it costs nothing to run. With a cloud model for the chapters, one video costs less than one cent.
+Yes. It is open source under the MIT license. With local Whisper, it costs nothing to run. With a cloud model for the chapters, one stream costs less than one cent.
+
+**Which live platforms does it work with?**
+YouTube Live and Twitch are tested. Other platforms that [yt-dlp](https://github.com/yt-dlp/yt-dlp) reads as a live HLS stream should work.
+
+**How soon is the edit ready after I end?**
+About a minute for a short stream: the transcript is already done, so only the last minute, the chapters and the render are left. The render time grows with the length of the stream.
+
+**Can I start it after I went live?**
+On YouTube, yes: it reads the stream from the start. On Twitch, it starts from the moment that you run it.
 
 **Is it an open source alternative to Descript, Gling, Recut or TimeBolt?**
-Yes, for the main job: it removes silences, filler words and retakes from a talk to camera, and adds captions. It runs on your computer, with no upload and no subscription.
+Yes, for the main job: it removes silences, filler words and retakes, and adds captions. The difference is that editin-live does it while you are live, on your own computer, with no upload and no subscription.
 
 **Does it make Shorts or vertical clips?**
-No. editin-live edits your full video and keeps its format.
-
-**How long does an edit take?**
-Under 2 minutes for 8 minutes of footage on a MacBook. Most of the time is the render.
+No. editin-live edits your full stream and keeps its format.
 
 **Does it need a GPU?**
-No. On a Mac with Apple Silicon, whisper.cpp uses the GPU on its own. On other computers, use a cloud transcriber (Groq is cheap) if local transcription is slow.
+No. On a Mac with Apple Silicon, whisper.cpp uses the GPU on its own. On other computers, use a cloud transcriber (Groq is cheap) if local transcription cannot keep up with the stream.
 
 **Why does it miss some "um"s?**
 Local Whisper often leaves filler words out of the transcript. Use `--transcriber deepgram` to catch more of them.
 
-**Can I check or change the cuts?**
-Yes. `edit.json` lists each cut with its time and reason. Change the options and run it again. Timeline export for Premiere, Resolve and Final Cut is on the list.
-
 **Can I use it in my own app?**
-Yes. The engine is the package `@editin/live-core` in `packages/core`. Call `edit(input, options)`.
+Yes. The engine is the package `@editin/live-core` in `packages/core`. Call `liveEdit(url, options)` for a stream, or `edit(input, options)` for a recording.
 
 ## Use it in a responsible way
 
-Edit only footage that you own or have permission to use. Obey the terms of each site.
+Edit only streams and footage that you own or have permission to use. Obey the terms of each site.
 
 ## Want more than a clean edit?
 
-editin-live is made by [Editin](https://editin.app/?utm_source=github&utm_medium=readme&utm_campaign=editin-live). Editin turns what you say into polished explainer videos with your brand, and can publish them for you.
+editin-live is made by [Editin](https://editin.app/?utm_source=github&utm_medium=readme&utm_campaign=editin-live). Editin turns what you say on stream into polished explainer videos with your brand, and can publish them for you.
 
 ## Project layout
 
 ```text
-packages/core   The engine: ingest, transcription, cut plan, chapters, render
+packages/core   The engine: live recorder, transcription, cut plan, chapters, render
 packages/cli    The editin-live command
 packages/mcp    The MCP server
 apps/ui         The local page (React)
@@ -280,7 +300,7 @@ pnpm typecheck
 
 Some good first tasks:
 
-- edit while you stream
+- a live preview of the cuts while you stream
 - timeline export (FCPXML, Premiere XML, EDL)
 - soft cuts (short crossfades) and zoom cuts
 - more caption styles

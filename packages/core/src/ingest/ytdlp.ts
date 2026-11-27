@@ -21,5 +21,8 @@ export function hasDeno(): boolean {
 export function ytdlpBaseArgs(): string[] {
   const args = ["--no-warnings"];
   if (!hasDeno()) args.push("--js-runtimes", `node:${process.execPath}`);
+  // YouTube sometimes asks for a sign-in ("confirm you're not a bot"). Cookies from your browser fix it.
+  if (process.env.EDITIN_COOKIES_FROM_BROWSER) args.push("--cookies-from-browser", process.env.EDITIN_COOKIES_FROM_BROWSER);
+  else if (process.env.EDITIN_COOKIES) args.push("--cookies", process.env.EDITIN_COOKIES);
   return args;
 }

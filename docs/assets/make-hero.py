@@ -103,8 +103,8 @@ ticks = "".join(f'<rect x="{EX + 12 + (EW - 24) * p:.1f}" y="{EY + EH - 14}" wid
 LOGO = png(HERE / "editin-logo.png")
 
 svg = f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}" role="img" aria-labelledby="t d">
-  <title id="t">editin-live: talk to a camera, get an edited video back</title>
-  <desc id="d">Step 1: a person talks to a camera on a live stream. Step 2: on the raw timeline, the dead air, long pauses, filler words and a retake are marked, and the list of cuts takes 8 minutes down to 6 minutes 21 seconds. Step 3: the edited 16:9 video with burned-in captions, chapter marks and a chapter list.</desc>
+  <title id="t">editin-live: go live, get an edited video back</title>
+  <desc id="d">Step 1: a person goes live and talks to a camera. Step 2: while the stream runs, on the live timeline, the dead air, long pauses, filler words and a retake are marked, and the list of cuts takes 8 minutes down to 6 minutes 21 seconds. Step 3: about a minute after the stream ends, the edited 16:9 video with burned-in captions, chapter marks and a chapter list.</desc>
   <defs>
     <linearGradient id="ptop" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#000" stop-opacity=".45"/><stop offset=".3" stop-color="#000" stop-opacity="0"/><stop offset=".65" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".65"/></linearGradient>
     <clipPath id="player"><rect x="{C1}" y="{PY}" width="{C1W}" height="{PH}" rx="12"/></clipPath>
@@ -168,20 +168,20 @@ svg = f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{
   <!-- Header -->
   <image x="32" y="28" width="40" height="40" href="{LOGO}"/>
   <text x="84" y="47" class="brand">editin-live</text>
-  <text x="84" y="65" class="sub">Talk to a camera. Get an edited video back. Free and open source.</text>
+  <text x="84" y="65" class="sub">Go live. Get an edited video back. Free and open source.</text>
   <g transform="translate({W - 32} 34)">
-    <rect x="-506" y="0" width="152" height="28" rx="14" class="chip"/><text x="-430" y="18.5" text-anchor="middle" class="pill">No AI for the cuts</text>
-    <rect x="-344" y="0" width="160" height="28" rx="14" class="chip"/><text x="-264" y="18.5" text-anchor="middle" class="pill">Runs on your computer</text>
+    <rect x="-506" y="0" width="152" height="28" rx="14" class="chip"/><text x="-430" y="18.5" text-anchor="middle" class="pill">Edits while you stream</text>
+    <rect x="-344" y="0" width="160" height="28" rx="14" class="chip"/><text x="-264" y="18.5" text-anchor="middle" class="pill">No AI for the cuts</text>
     <rect x="-174" y="0" width="174" height="28" rx="14" class="chip"/><text x="-87" y="18.5" text-anchor="middle" class="pill">MCP for Claude &amp; Cursor</text>
   </g>
 
   <!-- 1. Raw footage -->
-  <text x="{C1}" y="{TOP}" class="step"><tspan>1</tspan>  Talk to a camera, live or recorded</text>
+  <text x="{C1}" y="{TOP}" class="step"><tspan>1</tspan>  Go live on YouTube or Twitch</text>
   <rect x="{C1}" y="{TOP + 16}" width="{C1W}" height="44" rx="22" class="card"/>
   <circle class="live" cx="{C1 + 22}" cy="{TOP + 38}" r="4" fill="#ef4444"/>
   <text x="{C1 + 34}" y="{TOP + 42.5}" class="url">youtube.com/live/podcast-ep-42</text>
   <rect x="{C1 + C1W - 92}" y="{TOP + 22}" width="86" height="32" rx="16" class="btn"/>
-  <text x="{C1 + C1W - 49}" y="{TOP + 42.5}" text-anchor="middle" class="btnt">Edit it</text>
+  <text x="{C1 + C1W - 49}" y="{TOP + 42.5}" text-anchor="middle" class="btnt">Edit live</text>
   <rect class="press" x="{C1 + C1W - 92}" y="{TOP + 22}" width="86" height="32" rx="16" fill="#FFA800" fill-opacity=".35"/>
 
   <g clip-path="url(#player)">
@@ -195,17 +195,17 @@ svg = f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{
   <circle class="live" cx="{C1 + 23}" cy="{PY + 22}" r="3.2" fill="#fff"/>
   <text x="{C1 + 30}" y="{PY + 26}" class="ov">LIVE</text>
   <rect x="{C1 + C1W - 92}" y="{PY + 12}" width="80" height="20" rx="5" fill="#000" fill-opacity=".5"/>
-  <text x="{C1 + C1W - 52}" y="{PY + 26}" text-anchor="middle" class="ov" style="font-weight:500">Raw · 8:00</text>
+  <text x="{C1 + C1W - 52}" y="{PY + 26}" text-anchor="middle" class="ov" style="font-weight:500">8:00 recorded</text>
   <text x="{C1 + 14}" y="{PY + PH - 14}" class="ov">Ep. 42 · Live from the studio</text>
-  <text x="{C1}" y="{PY + PH + 26}" class="note">A live stream recording, a vlog, a webinar or a podcast.</text>
-  <text x="{C1}" y="{PY + PH + 42}" class="note">A link or a file on your computer.</text>
+  <text x="{C1}" y="{PY + PH + 26}" class="note">It records and transcribes every minute while you talk.</text>
+  <text x="{C1}" y="{PY + PH + 42}" class="note">Start late on YouTube: it reads the stream from the start.</text>
 
   <path class="arrow" d="M{C1 + C1W + 10} {TOP + 38} h16 m-5 -5 l5 5 l-5 5"/>
 
   <!-- 2. The cuts -->
-  <text x="{C2}" y="{TOP}" class="step"><tspan>2</tspan>  It finds what to cut</text>
+  <text x="{C2}" y="{TOP}" class="step"><tspan>2</tspan>  It edits while you stream</text>
   <rect x="{C2}" y="{TOP + 16}" width="{C2W}" height="110" rx="14" class="card"/>
-  <text x="{C2 + 14}" y="{TOP + 40}" class="note">Raw timeline</text>
+  <text x="{C2 + 14}" y="{TOP + 40}" class="note">Live timeline</text>
   <g transform="translate({C2 + C2W - 14} {TOP + 31})">
     <rect x="-176" y="0" width="10" height="10" rx="3" fill="#ef4444"/><text x="-162" y="9" class="note" style="font-size:10.5px">Silence</text>
     <rect x="-110" y="0" width="10" height="10" rx="3" fill="#f59e0b"/><text x="-96" y="9" class="note" style="font-size:10.5px">Um</text>
@@ -217,13 +217,13 @@ svg = f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{
   {"".join(rows_svg)}
   <g class="a tot">
     <text x="{C2}" y="{TOP + 354}" class="big">8:00 <tspan style="fill:var(--mute);font-weight:400">→</tspan> 6:21</text>
-    <text x="{C2 + 124}" y="{TOP + 353}" class="note">21% shorter · 78 cuts · under 2 min</text>
+    <text x="{C2 + 124}" y="{TOP + 353}" class="note">21% shorter · 78 cuts</text>
   </g>
 
   <path class="arrow" d="M{C2 + C2W + 10} {TOP + 38} h16 m-5 -5 l5 5 l-5 5"/>
 
   <!-- 3. The edited video -->
-  <text x="{C3}" y="{TOP}" class="step"><tspan>3</tspan>  Edited video out</text>
+  <text x="{C3}" y="{TOP}" class="step"><tspan>3</tspan>  Ready a minute after you end</text>
   <g class="a ed">
     <g clip-path="url(#edited)">
       <image x="{EX}" y="{EY}" width="{EW}" height="{EH}" preserveAspectRatio="xMidYMid slice" href="{img("player-12.jpg")}"/>

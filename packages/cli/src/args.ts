@@ -19,7 +19,7 @@ export type ClipFlags = {
 
 export type Command =
   | { cmd: "clip"; url: string; flags: ClipFlags }
-  | { cmd: "edit"; input: string; flags: ClipFlags; cut: { maxPause?: number; fillers: boolean; retakes: boolean; chapters: boolean } }
+  | { cmd: "edit"; input: string; flags: ClipFlags; cut: { maxPause?: number; fillers: boolean; retakes: boolean; chapters: boolean; duration?: number } }
   | { cmd: "render"; workDir: string; targets: string[]; flags: ClipFlags }
   | { cmd: "mcp" }
   | { cmd: "doctor" }
@@ -32,16 +32,19 @@ export class UsageError extends Error {}
 export const TRANSCRIBERS = ["whisper", "groq", "openai", "deepgram"] as const;
 const ASPECTS = ["9:16", "1:1", "16:9"] as const;
 
-export const HELP = `editin-live: talk to a camera, live or recorded. Get an edited video back.
+export const HELP = `editin-live: go live, get an edited video back.
 
 Usage
-  editin-live <link|file> [options]           Edit a talk to camera: cut dead air, pauses, "um"s and retakes; add captions and chapters
+  editin-live <stream link> [options]         Edit a live stream while it runs; the edit is ready when you end (Ctrl-C)
+  editin-live <video link|file> [options]     Edit a recording: cut dead air, pauses, "um"s and retakes; add captions and chapters
   editin-live ui [--port 4317]                Open the local web page
   editin-live mcp                             Start the MCP server (stdio) for AI agents
   editin-live doctor                          Check the tools and keys that editin-live uses
 
 Options
   --out <dir>          Output folder (default ./editin-live-out/<name>-edit)
+  --duration <s>       Live: end the recording after s seconds (else when the stream ends or on Ctrl-C)
+  --rewind <s>         Live: start s seconds back (YouTube keeps the past; default: from the start)
   --max-pause <s>      Make silences longer than this shorter (default 0.7)
   --no-fillers         Keep "um" and "uh"
   --no-retakes         Keep retakes (a sentence said again)
@@ -89,6 +92,7 @@ export function parseCli(argv: string[]): Command {
         "no-fillers": { type: "boolean" },
         "no-retakes": { type: "boolean" },
         "no-chapters": { type: "boolean" },
+        duration: { type: "string" },
       },
     });
   } catch (e) {
@@ -146,7 +150,7 @@ export function parseCli(argv: string[]): Command {
   if (!input || more.length) throw new UsageError("Usage: editin-live <link or file> [options]");
   if (!/^https?:\/\//i.test(input) && !input.includes(".") && !input.includes("/")) throw new UsageError(`"${input}" is not a link, a file or a command. Run editin-live --help`);
   const maxPause = num("max-pause", v["max-pause"]);
-  return { cmd: "edit", input, flags, cut: { maxPause, fillers: !v["no-fillers"], retakes: !v["no-retakes"], chapters: !v["no-chapters"] } };
+  return { cmd: "edit", input, flags, cut: { maxPause, fillers: !v["no-fillers"], retakes: !v["no-retakes"], chapters: !v["no-chapters"], duration: num("duration", v.duration, 10) } };
 }
 
 /** A short folder name from the link: the YouTube video id, or the host and path. */

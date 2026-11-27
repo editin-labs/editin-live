@@ -1,7 +1,7 @@
 {
   "name": "@editin/live-mcp",
   "version": "0.1.0",
-  "description": "MCP server for editin-live: agents edit talk-to-camera videos.",
+  "description": "MCP server for editin-live: agents edit live streams and recordings.",
   "license": "MIT",
   "type": "module",
   "main": "./src/index.ts",
@@ -18,9 +18,12 @@
     "zod": "^3.25.0"
   },
   "keywords": [
+    "live stream",
+    "live stream editor",
+    "twitch",
+    "youtube live",
     "video editor",
     "talking head",
-    "live stream",
     "silence removal",
     "jump cut",
     "filler words",

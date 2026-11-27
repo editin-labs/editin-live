@@ -1,7 +1,7 @@
 {
   "name": "@editin/live-core",
   "version": "0.1.0",
-  "description": "The engine of editin-live: ingest, transcription, cut plan, chapters and render.",
+  "description": "The engine of editin-live: live recorder, transcription, cut plan, chapters and render.",
   "license": "MIT",
   "type": "module",
   "main": "./src/index.ts",
@@ -14,9 +14,12 @@
     "test": "vitest run"
   },
   "keywords": [
+    "live stream",
+    "live stream editor",
+    "twitch",
+    "youtube live",
     "video editor",
     "talking head",
-    "live stream",
     "silence removal",
     "jump cut",
     "filler words",

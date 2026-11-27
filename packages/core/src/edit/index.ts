@@ -1,3 +1,4 @@
 // A talk to camera in, an edited video out.
 export { planCuts, toEdited, editedSegments, cutSummary, wordsOf, norm, type Range, type Cut, type CutReason, type CutOptions, type CutPlan } from "./cuts.js";
-export { edit, detectSilences, renderCut, writeChapters, srtOf, sourceTime, fmt as formatTime, type Chapter, type EditOptions, type EditResult } from "./edit.js";
+export { edit, finishEdit, transcribeRange, detectSilences, renderCut, writeChapters, srtOf, sourceTime, fmt as formatTime, type Chapter, type EditOptions, type EditResult } from "./edit.js";
+export { liveEdit, type LiveEditOptions } from "./live.js";
