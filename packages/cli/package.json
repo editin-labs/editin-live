@@ -1,21 +1,7 @@
 {
   "name": "editin-live",
   "version": "0.1.0",
-  "description": "Go live, get an edited video back: no dead air, no ums, no retakes, with captions and chapters.",
-  "license": "MIT",
-  "type": "module",
-  "bin": {
-    "editin-live": "./src/index.ts"
-  },
-  "scripts": {
-    "typecheck": "tsc --noEmit",
-    "test": "vitest run"
-  },
-  "dependencies": {
-    "@editin/live-core": "workspace:*",
-    "@editin/live-mcp": "workspace:*",
-    "@editin/live-ui": "workspace:*"
-  },
+  "description": "Go live, get an edited video back: no dead air, no ums, no retakes, with captions and chapters. Free and open source, with an MCP server.",
   "keywords": [
     "live stream",
     "live stream editor",
@@ -42,5 +28,38 @@
   "repository": {
     "type": "git",
     "url": "https://github.com/editin-labs/editin-live.git"
+  },
+  "bugs": {
+    "url": "https://github.com/editin-labs/editin-live/issues"
+  },
+  "author": "Editin (https://editin.app)",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "bin": {
+    "editin-live": "dist/lib/cli.js"
+  },
+  "files": [
+    "dist",
+    "assets",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "build:npm": "node ../../scripts/build-npm.mjs",
+    "prepublishOnly": "node ../../scripts/build-npm.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.20.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@editin/live-core": "workspace:*",
+    "@editin/live-mcp": "workspace:*",
+    "@editin/live-ui": "workspace:*"
   }
 }

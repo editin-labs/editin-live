@@ -94,7 +94,8 @@ const here = fileURLToPath(new URL(".", import.meta.url));
 export async function startUiServer(options: UiServerOptions = {}): Promise<UiServer> {
   const host = options.host ?? "127.0.0.1";
   const workRoot = resolve(options.workRoot ?? join(process.cwd(), ".editin-live", "jobs"));
-  const staticDir = resolve(options.staticDir ?? join(here, "dist"));
+  // In the npm package the built page is in a "ui" folder beside this file; in the repo it is in dist.
+  const staticDir = resolve(options.staticDir ?? (existsSync(join(here, "ui")) ? join(here, "ui") : join(here, "dist")));
   const fake = options.fake ?? process.env.EDITIN_LIVE_FAKE === "1";
   const jobs = new Map<string, UiJob>();
   const token = options.token || process.env.EDITIN_LIVE_TOKEN || randomBytes(24).toString("base64url");

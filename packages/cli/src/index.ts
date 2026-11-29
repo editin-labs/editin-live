@@ -285,9 +285,8 @@ function openBrowser(url: string) {
 async function uiCommand(port: number, open: boolean): Promise<number> {
   let ui: UiModule;
   try {
-    // A variable name, so the CLI still loads and type-checks when the UI package is not there.
-    const spec = "@editin/live-ui";
-    ui = (await import(spec)) as UiModule;
+    // A literal name, so that the npm build can bundle the UI server into the package.
+    ui = (await import("@editin/live-ui")) as unknown as UiModule;
   } catch (e) {
     err.write(`The web page is not installed: ${e instanceof Error ? e.message : String(e)}\n`);
     return 1;
@@ -307,7 +306,12 @@ function version(): string {
   try {
     return (JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string }).version;
   } catch {
-    return "unknown";
+    // In the npm package the CLI is in dist/lib, two folders below package.json.
+    try {
+      return (JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as { version: string }).version;
+    } catch {
+      return "unknown";
+    }
   }
 }
 
