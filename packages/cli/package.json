@@ -1,6 +1,7 @@
 {
   "name": "editin-live",
-  "version": "0.1.0",
+  "version": "0.1.1",
+  "mcpName": "io.github.editin-labs/editin-live",
   "description": "Go live, get an edited video back: no dead air, no ums, no retakes, with captions and chapters. Free and open source, with an MCP server.",
   "keywords": [
     "live stream",

@@ -1,6 +1,6 @@
 {
   "name": "@editin/live-ui",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "The local web page of editin-live: paste a link, find moments, make clips.",
   "license": "MIT",

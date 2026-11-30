@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "editin-live": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "editin-live",
+        "mcp"
+      ]
+    }
+  }
+}
