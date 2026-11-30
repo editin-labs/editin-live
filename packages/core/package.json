@@ -1,6 +1,6 @@
 {
   "name": "@editin/live-core",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "The engine of editin-live: live recorder, transcription, cut plan, chapters and render.",
   "license": "MIT",
   "type": "module",
