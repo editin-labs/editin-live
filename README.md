@@ -371,6 +371,8 @@ Edit only streams and footage that you own or have permission to use. Obey the t
 
 editin-live is made by [Editin](https://editin.app/?utm_source=github&utm_medium=readme&utm_campaign=editin-live). Read more about how to [edit live streams automatically](https://editin.app/tools/auto-edit-live-streams?utm_source=github&utm_medium=readme&utm_campaign=editin-live-tool). Editin turns what you say on stream into polished explainer videos with your brand, and can publish them for you.
 
+More free tools from Editin: [editin-news](https://github.com/editin-labs/editin-news) searches a video archive in plain words and cuts the first version of a news package, and [editin-record](https://github.com/editin-labs/editin-record) lets Claude record a clean demo of your web app.
+
 ## Project layout
 
 ```text
